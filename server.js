@@ -446,17 +446,17 @@ async function handle(req, res) {
 
   if (method === "GET" && !url.pathname.startsWith("/api/")) {
     const file = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
-    if (file !== "index.html" && !file.startsWith("static/")) throw appError(404, "File not found.");
+    if (file !== "index.html" && file !== "sw.js" && !file.startsWith("static/")) throw appError(404, "File not found.");
     const resolved = path.resolve(ROOT, file);
     if (!resolved.startsWith(`${ROOT}${path.sep}`) || file.includes("..")) throw appError(404, "File not found.");
-    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg" };
+    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webmanifest": "application/manifest+json; charset=utf-8" };
     try {
       const content = await fs.readFile(resolved);
       // Browsers keep a copy and only download a file again after it changes.
       const etag = `W/"${crypto.createHash("sha1").update(content).digest("base64url")}"`;
       const caching = { "Cache-Control": "no-cache", ETag: etag, Vary: "Accept-Encoding" };
       if (req.headers["if-none-match"] === etag) { res.writeHead(304, caching); return res.end(); }
-      const compress = /\.(html|js|css|svg)$/.test(resolved) && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+      const compress = /\.(html|js|css|svg|webmanifest)$/.test(resolved) && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
       const payload = compress ? await gzip(content) : content;
       res.writeHead(200, { ...caching, ...(compress ? { "Content-Encoding": "gzip" } : {}), "Content-Type": types[path.extname(resolved)] || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'", "Referrer-Policy": "same-origin" });
       return res.end(payload);

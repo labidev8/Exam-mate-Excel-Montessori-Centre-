@@ -46,6 +46,10 @@ Sign in using the administrator credentials configured above. Create teacher acc
 
 When a teacher creates an exam from a topic, typed or pasted text, or a Word (.docx) or PDF file (up to 8 MB), ExamMate automatically asks the configured AI provider to draft questions and suggested answers. An uploaded file gives 30 objective and 20 written questions. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission. The AI suggests marks and feedback for written answers and advises the teacher what to do next; As soon as both parts are marked, pupils see their total score, where they went wrong and the right answers. The teacher then reviews the marks and sends feedback. Unsaved entries are kept in the browser until they are saved. AI output is a draft and must be checked before publishing.
 
+## Install as an app
+
+ExamMate installs from the browser on phones and computers. On Android and desktop Chrome or Edge, press **Install app**. On iPhone and iPad, open the site in Safari, tap Share, then **Add to Home Screen**. Installing needs HTTPS (or `localhost`). The app opens without a connection, but signing in and exams need one.
+
 ## Deploy to Railway
 
 1. In Railway, create a project and deploy this GitHub repository as a service. The included `railway.json` configures the Node.js build, `npm start`, and a health check.
