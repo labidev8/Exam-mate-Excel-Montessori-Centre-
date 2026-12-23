@@ -266,3 +266,10 @@ body { overflow-x: clip; }
 .option input[type="radio"]:checked { background: var(--violet); }
 .option input[type="radio"]:checked::after { content: "✓"; color: white; font-weight: 800; line-height: 1; }
 .written-answer textarea { border: 2px solid var(--violet); min-height: 130px; }
+
+.sign-in-sheet { padding: 24px; }
+.sign-in-sheet h2 { margin-bottom: 14px; }
+.table-scroll { overflow-x: auto; }
+.sign-in-sheet table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.sign-in-sheet th, .sign-in-sheet td { padding: 10px 16px 10px 0; border-bottom: 1px solid #e6e6ef; white-space: nowrap; }
+.sign-in-sheet code { font-size: .95rem; user-select: all; }
