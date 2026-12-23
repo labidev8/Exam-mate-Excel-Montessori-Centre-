@@ -6,6 +6,7 @@
   let user = null;
   let screen = "home";
   let activeExamId = "";
+  let viewedId = "";
   let message = "";
   let errorMessage = "";
   let adminData = null;
@@ -157,10 +158,61 @@
     return `<section class="section-block panel sign-in-sheet"><h2>Student emails and passwords</h2>${rows ? `<div class="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Password</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="muted">Create a student account to see it here.</p>`}</section>`;
   }
 
+  const adminExam = (examId) => adminData.exams.find((exam) => exam.id === examId);
+  const table = (headings, rows, empty) => rows.length ? `<div class="table-scroll"><table><thead><tr>${headings.map((heading) => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
+  const tableSection = (title, content) => `<section class="section-block panel sign-in-sheet"><h2>${title}</h2>${content}</section>`;
+  const viewButton = (action, id) => `<button class="button small quiet" data-action="${action}" data-id="${id}">View page</button>`;
+
+  // Averages only count papers that are fully marked.
+  function performance() {
+    const rows = adminData.students.map((student) => {
+      const papers = adminData.submissions.filter((item) => item.userId === student.id);
+      const marked = papers.filter((item) => paperState(item, adminExam(item.examId)) === "done").map((item) => paperScore(item, adminExam(item.examId))).filter((paper) => paper.total);
+      const average = marked.length ? `${Math.round(marked.reduce((sum, paper) => sum + paper.score / paper.total, 0) / marked.length * 100)}%` : "—";
+      const waiting = papers.filter((item) => paperState(item, adminExam(item.examId)) !== "done").length;
+      return [escapeHtml(student.name), escapeHtml(student.teacherName), papers.length, average, waiting, viewButton("view-student", student.id)];
+    });
+    return tableSection("Student performance", table(["Student", "Teacher", "Exams taken", "Average", "Waiting for marking", ""], rows, "Create a student account to see performance."));
+  }
+
+  function teacherWork() {
+    const rows = adminData.teachers.map((teacher) => {
+      const exams = adminData.exams.filter((exam) => exam.ownerId === teacher.id);
+      return [escapeHtml(teacher.name), teacher.studentCount, exams.filter((exam) => exam.status === "published").length, exams.filter((exam) => exam.status === "draft").length, viewButton("view-teacher", teacher.id)];
+    });
+    return tableSection("Teachers’ work", table(["Teacher", "Students", "Published exams", "Drafts", ""], rows, "Create a teacher account to see their work."));
+  }
+
+  const adminHeading = (label, name, text) => `<a class="back-link" href="#" data-action="dashboard">← Administration</a><div class="page-heading"><span class="eyebrow">${label}</span><h1>${escapeHtml(name)}</h1><p>${text}</p></div>`;
+
+  function adminTeacherPage() {
+    const teacher = adminData.teachers.find((item) => item.id === viewedId);
+    if (!teacher) { screen = "admin"; admin(); return; }
+    const exams = adminData.exams.filter((exam) => exam.ownerId === teacher.id);
+    const examList = exams.map((exam) => `<details class="question-admin"><summary><span>${escapeHtml(exam.title)} · ${escapeHtml(exam.subject)}</span><span class="question-type">${exam.status} · ${exam.questions.length} questions</span></summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${index + 1}. ${escapeHtml(question.prompt)}</strong><p>${question.kind === "objective" ? letters.map((letter) => `${letter}. ${escapeHtml(question.options[letter])}`).join(" · ") + ` — Answer: ${question.correct}` : `Model answer: ${escapeHtml(question.answer || "none")}`}</p></div>`).join("") || `<p class="muted">No questions yet.</p>`}</div></details>`).join("") || `<p class="muted">No exams yet.</p>`;
+    const students = adminData.students.filter((student) => student.teacherId === teacher.id).map((student) => [escapeHtml(student.name), escapeHtml(student.email), viewButton("view-student", student.id)]);
+    const results = adminData.submissions.filter((item) => exams.some((exam) => exam.id === item.examId)).map((item) => [escapeHtml(item.student.name), escapeHtml(adminExam(item.examId).title), scoreLabel(item, adminExam(item.examId))]);
+    shell(`${adminHeading("TEACHER PAGE", teacher.name, escapeHtml(teacher.email))}<section class="section-block"><div class="section-title"><h2>Exams</h2></div><div class="question-list">${examList}</div></section>${tableSection("Students", table(["Student", "Email", ""], students, "No students assigned."))}${tableSection("Results", table(["Student", "Exam", "Score"], results, "No exams submitted yet."))}`);
+  }
+
+  function adminStudentPage() {
+    const student = adminData.students.find((item) => item.id === viewedId);
+    if (!student) { screen = "admin"; admin(); return; }
+    const papers = adminData.submissions.filter((item) => item.userId === student.id);
+    // What the student sees now, plus anything they did under an earlier teacher.
+    const exams = adminData.exams.filter((exam) => papers.some((item) => item.examId === exam.id) || (exam.ownerId === student.teacherId && exam.status === "published"));
+    const cards = exams.map((exam) => {
+      const paper = papers.find((item) => item.examId === exam.id);
+      const answers = paper ? `<details><summary>Answers</summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${index + 1}. ${escapeHtml(question.prompt)}</strong><p>${escapeHtml(paper.answers[question.id] || "No answer")}${question.kind === "objective" ? ` · Correct answer: ${question.correct}` : paper.written?.[question.id] ? ` · ${paper.written[question.id].marks}/${question.marks}${paper.reviewedAt ? "" : " (suggested by AI)"}` : ""}</p></div>`).join("")}</div></details>` : "";
+      return `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(exam.title)}</strong><small>${escapeHtml(exam.subject)}</small></div><span class="score-pill">${paper ? scoreLabel(paper, exam) : "Not taken"}</span>${paper ? `<time>${new Date(paper.submittedAt).toLocaleString()}</time>` : ""}</div>${answers}</article>`;
+    }).join("") || `<div class="empty-state"><h3>No exams yet</h3><p>Exams published by their teacher will show here.</p></div>`;
+    shell(`${adminHeading("STUDENT PAGE", student.name, `${escapeHtml(student.email)} · Teacher: ${escapeHtml(student.teacherName)}`)}${cards}`);
+  }
+
   function admin() {
     const teacherRows = adminData.teachers.length ? adminData.teachers.map((teacher) => `<div class="student-row"><div><strong>${escapeHtml(teacher.name)}</strong><span>${escapeHtml(teacher.email)} · ${teacher.studentCount} assigned students</span></div><div class="row-actions"><button class="text-button" data-action="reset-password" data-id="${teacher.id}">Change password</button><button class="text-button danger-text" data-action="remove-account" data-id="${teacher.id}" data-role="teacher">Remove</button></div></div>`).join("") : `<p class="muted">Create a teacher account before assigning students.</p>`;
     const studentRows = adminData.students.length ? adminData.students.map((student) => `<div class="student-row admin-student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div><form class="assignment-form" data-form="assign-student" data-id="${student.id}"><label class="visually-hidden" for="teacher-${student.id}">Assigned teacher</label><select id="teacher-${student.id}" name="teacherId"><option value="">Unassigned</option>${adminData.teachers.map((teacher) => `<option value="${teacher.id}" ${teacher.id === student.teacherId ? "selected" : ""}>${escapeHtml(teacher.name)}</option>`).join("")}</select><button class="button small quiet" type="submit">Save assignment</button></form><div class="row-actions"><button class="text-button" data-action="reset-password" data-id="${student.id}">Change password</button><button class="text-button danger-text" data-action="remove-account" data-id="${student.id}" data-role="student">Remove</button></div></div>`).join("") : `<p class="muted">Create student accounts and assign a teacher.</p>`;
-    shell(`<div class="dashboard-head"><div><span class="eyebrow">ADMINISTRATION</span><h1>School accounts</h1><p>Create accounts and manage teacher assignments.</p></div></div><div class="editor-columns">${accountForm("teacher")}${accountForm("student")}</div>${signInSheet()}<section class="section-block panel form-panel"><div class="section-title"><h2>Teachers</h2></div>${teacherRows}</section><section class="section-block panel form-panel"><div class="section-title"><h2>Students</h2></div>${studentRows}</section><p class="notice">Share account emails and passwords with your school community using your approved channels.</p>`);
+    shell(`<div class="dashboard-head"><div><span class="eyebrow">ADMINISTRATION</span><h1>School accounts</h1><p>Create accounts and manage teacher assignments.</p></div></div><div class="editor-columns">${accountForm("teacher")}${accountForm("student")}</div>${signInSheet()}${performance()}${teacherWork()}<section class="section-block panel form-panel"><div class="section-title"><h2>Teachers</h2></div>${teacherRows}</section><section class="section-block panel form-panel"><div class="section-title"><h2>Students</h2></div>${studentRows}</section><p class="notice">Share account emails and passwords with your school community using your approved channels.</p>`);
   }
 
   function aiGenerator() {
@@ -317,7 +369,9 @@
     try {
       if (user?.role === "admin") {
         if (!adminData) await refresh();
-        admin();
+        if (screen === "admin-teacher") adminTeacherPage();
+        else if (screen === "admin-student") adminStudentPage();
+        else admin();
         return;
       }
       if (user?.role === "teacher") {
@@ -388,6 +442,11 @@
     try {
       if (action === "dashboard") { screen = user.role; await refresh(); }
       else if (action === "student-dashboard") screen = "student";
+      else if (action === "view-teacher" || action === "view-student") {
+        await refresh();
+        viewedId = targetId;
+        screen = action === "view-teacher" ? "admin-teacher" : "admin-student";
+      }
       else if (action === "logout") {
         await api("/api/logout", { method: "POST", body: {} });
         user = null; adminData = null; teacherData = null; studentData = null; screen = "home";
