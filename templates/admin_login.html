@@ -1,0 +1,9 @@
+{% extends "auth.html" %}
+{% set admin = true %}
+{% set register = false %}
+{% set heading = "Teacher sign in." %}
+{% set subheading = "Your classroom tools, all in one place." %}
+{% set submit_label = "Sign in to admin" %}
+{% set switch_text = "Looking for the student page?" %}
+{% set switch_link = "Student sign in" %}
+{% set switch_url = url_for('login') %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}My exams — ExamMate{% endblock %}
+{% block body_class %}student-theme{% endblock %}
+{% block content %}
+<div class="dashboard-head">
+  <div><span class="eyebrow">STUDENT SPACE</span><h1>Hello, {{ user.name.split(' ')[0] }}!</h1><p>Choose an exam and give it your best.</p></div>
+  <div class="welcome-badge">✦ <span>You’ve got this!</span></div>
+</div>
+<section class="section-block"><div class="section-title"><div><h2>Your exams</h2><p>Published exams set by your teacher.</p></div></div>
+{% if exams %}<div class="exam-grid">{% for exam in exams %}
+  <article class="exam-card student-card"><div class="exam-card-top"><span class="subject-chip">{{ exam.subject }}</span><span class="question-type">{{ exam.question_count }} questions</span></div><h3>{{ exam.title }}</h3>{% if exam.instructions %}<p>{{ exam.instructions }}</p>{% endif %}
+  {% if exam.submission_id %}<div class="score-box"><span>Objective score</span><strong>{{ exam.objective_score }} / {{ exam.total_objective_marks }}</strong></div><span class="status submitted">Submitted</span>{% else %}<a class="button primary" href="{{ url_for('take_exam', exam_id=exam.id) }}">Start exam →</a>{% endif %}</article>
+{% endfor %}</div>{% else %}<div class="empty-state"><span>✦</span><h3>Nothing to take yet</h3><p>Published exams from your teacher will show up here.</p></div>{% endif %}
+</section>
+{% endblock %}

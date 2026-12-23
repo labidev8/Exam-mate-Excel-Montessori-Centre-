@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Teacher dashboard — ExamMate{% endblock %}
+{% block body_class %}admin-theme{% endblock %}
+{% block content %}
+<div class="dashboard-head">
+  <div><span class="eyebrow">TEACHER DASHBOARD</span><h1>Your classroom, at a glance.</h1><p>Manage learner accounts and create engaging exams.</p></div>
+  <a class="button primary" href="{{ url_for('create_exam') }}">＋ Create an exam</a>
+</div>
+{% if requests %}
+<section class="section-block">
+  <div class="section-title"><div><h2>Account requests</h2><p>Review and approve new students.</p></div><span class="count-pill">{{ requests|length }} waiting</span></div>
+  <div class="table-wrap"><table><thead><tr><th>Student</th><th>Email</th><th>Requested</th><th></th></tr></thead><tbody>
+  {% for student in requests %}<tr><td class="strong">{{ student.name }}</td><td>{{ student.email }}</td><td>{{ student.created_at[:10] }}</td><td><form method="post" action="{{ url_for('approve_student', student_id=student.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small teal-button">Approve</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+<section class="section-block">
+  <div class="section-title"><div><h2>Exams</h2><p>Draft, preview, publish, and review results.</p></div></div>
+  {% if exams %}<div class="exam-grid admin-exam-grid">{% for exam in exams %}
+    <article class="exam-card">
+      <div class="exam-card-top"><span class="subject-chip">{{ exam.subject }}</span><span class="status {{ exam.status }}">{{ exam.status }}</span></div>
+      <h3>{{ exam.title }}</h3><p>{{ exam.question_count }} questions{% if exam.topic %} · {{ exam.topic }}{% endif %}</p>
+      <div class="card-actions">
+        {% if exam.status == 'draft' %}<a class="button small primary" href="{{ url_for('edit_exam', exam_id=exam.id) }}">Edit draft</a>{% else %}<a class="button small primary" href="{{ url_for('exam_scores', exam_id=exam.id) }}">View scores</a>{% endif %}
+        <a class="button small quiet" href="{{ url_for('preview_exam', exam_id=exam.id) }}">Preview</a>
+        <a class="icon-link" title="Export exam and marking scheme" href="{{ url_for('export_exam', exam_id=exam.id) }}">Word ↓</a>
+      </div>
+    </article>
+  {% endfor %}</div>{% else %}<div class="empty-state"><span>✦</span><h3>No exams just yet</h3><p>Create your first exam when you’re ready.</p></div>{% endif %}
+</section>
+<section class="section-block">
+  <div class="section-title"><div><h2>Students</h2><p>Reset passwords or remove accounts.</p></div><span class="count-pill">{{ students|length }} approved</span></div>
+  {% if students %}<div class="table-wrap"><table><thead><tr><th>Student</th><th>Email</th><th>Account actions</th></tr></thead><tbody>
+  {% for student in students %}<tr><td class="strong">{{ student.name }}</td><td>{{ student.email }}</td><td><div class="row-actions">
+    <form method="post" action="{{ url_for('reset_student_password', student_id=student.id) }}" data-confirm="Reset {{ student.name }}’s password?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button">Reset password</button></form>
+    <form method="post" action="{{ url_for('remove_student', student_id=student.id) }}" data-confirm="Remove {{ student.name }} and permanently delete their exam answers and scores?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button danger-text">Remove</button></form>
+  </div></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="muted">Approved student accounts will appear here.</p>{% endif %}
+</section>
+{% endblock %}
