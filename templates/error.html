@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} — ExamMate{% endblock %}
+{% block content %}<div class="empty-state error-state"><span>{{ code }}</span><h1>Oops!</h1><p>{{ message }}</p><a class="button primary" href="{{ url_for('home') }}">Go to ExamMate</a></div>{% endblock %}

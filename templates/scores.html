@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Scores — {{ exam.title }}{% endblock %}
+{% block body_class %}admin-theme{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
+<div class="dashboard-head"><div><span class="eyebrow">RESULTS</span><h1>{{ exam.title }}</h1><p>Objective scores and student responses.</p></div><a class="button primary" href="{{ url_for('download_scores', exam_id=exam.id) }}">Download scores CSV ↓</a></div>
+{% if scores %}<div class="table-wrap"><table><thead><tr><th>Student</th><th>Objective score</th><th>Submitted</th></tr></thead><tbody>{% for score in scores %}<tr><td class="strong">{{ score.name }}<small class="table-sub">{{ score.email }}</small></td><td><span class="score-pill">{{ score.objective_score }} / {{ score.total_objective_marks }}</span></td><td>{{ score.submitted_at[:16].replace('T',' ') }}</td></tr>
+<tr class="answer-row"><td colspan="3"><details><summary>View written answers and responses</summary><div class="response-list">{% for answer in answer_map.get(score.submission_id, []) %}<div><strong>{{ answer.prompt }} {% if answer.kind == 'written' %}<span class="question-type">Written · {{ answer.marks }} marks</span>{% endif %}</strong><p>{{ answer.answer if answer.answer else 'No answer provided.' }}</p></div>{% endfor %}</div></details></td></tr>
+{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><span>✓</span><h3>No submissions yet</h3><p>Scores will appear when students finish this exam.</p></div>{% endif %}
+{% endblock %}

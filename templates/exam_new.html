@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Create exam — ExamMate{% endblock %}
+{% block body_class %}admin-theme{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
+<div class="page-heading"><span class="eyebrow">NEW EXAM</span><h1>Set up your exam.</h1><p>Start with the details. You can add questions next.</p></div>
+<form class="panel form-panel" method="post">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <label>Exam title<input name="title" placeholder="e.g. Our Environment — Term 2" required maxlength="160"></label>
+  <div class="two-col"><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic <span class="optional">(optional)</span><input name="topic" placeholder="e.g. Plants and animals"></label></div>
+  <label>Instructions <span class="optional">(optional)</span><textarea name="instructions" rows="3" placeholder="Tell students what they need to know."></textarea></label>
+  <button class="button primary" type="submit">Create draft →</button>
+</form>
+{% endblock %}
