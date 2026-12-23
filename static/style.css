@@ -259,3 +259,10 @@ body { overflow-x: clip; }
 [hidden] { display: none !important; }
 .ai-generator { margin-bottom: 22px; }
 .ai-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
+.exam-section { margin: 28px 0 24px; }
+.answer-hint { display: block; margin: 0 0 8px; color: var(--muted); font-size: .85rem; font-weight: 700; }
+/* Square tick boxes; still only one choice per question. */
+.option input[type="radio"] { appearance: none; flex: none; display: grid; place-content: center; width: 24px; height: 24px; border: 2px solid var(--violet); border-radius: 5px; background: white; cursor: pointer; }
+.option input[type="radio"]:checked { background: var(--violet); }
+.option input[type="radio"]:checked::after { content: "✓"; color: white; font-weight: 800; line-height: 1; }
+.written-answer textarea { border: 2px solid var(--violet); min-height: 130px; }
