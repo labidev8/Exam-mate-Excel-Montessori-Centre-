@@ -233,6 +233,11 @@ test("administration, teacher assignments, and student exam access are isolated 
   const reset = await request(`/api/admin/users/${pupilA.id}/reset-password`, { method: "POST", cookie: adminCookie, body: {} });
   assert.equal(reset.status, 200);
   assert.ok(reset.payload.temporaryPassword);
+  const overview = (await request("/api/admin/dashboard", { cookie: adminCookie })).payload;
+  assert.ok(overview.exams.some((exam) => exam.id === examId && exam.ownerId === teacherA.id));
+  assert.ok(overview.submissions.some((item) => item.userId === pupilA.id && item.student.name));
+  assert.equal(JSON.stringify(overview).includes("passwordHash"), false);
+  assert.equal((await request("/api/admin/dashboard", { cookie: teacherCookie })).status, 403);
   const afterReset = await request("/api/admin/dashboard", { cookie: adminCookie });
   assert.equal(afterReset.payload.students.find((item) => item.id === pupilA.id).password, reset.payload.temporaryPassword);
   const seenByTeacher = await request("/api/teacher/dashboard", { cookie: teacherCookie });

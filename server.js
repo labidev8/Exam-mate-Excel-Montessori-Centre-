@@ -294,6 +294,8 @@ function adminDashboard(data) {
       studentCount: teacherStudents(data, teacher.id).length,
     })),
     students: data.users.filter((user) => user.role === "student").map((student) => ({ ...studentWithTeacher(data, student), password: student.visiblePassword || "" })),
+    exams: data.exams.map((exam) => ({ ...safeExam(exam, true), ownerId: exam.ownerId })),
+    submissions: data.submissions.map((submission) => ({ ...submission, student: publicUser(data.users.find((user) => user.id === submission.userId)) })),
   };
 }
 
