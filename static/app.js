@@ -34,6 +34,26 @@
 
   const banner = `<img class="logo-banner" src="static/logo-banner.jpg" width="1244" height="450" alt="Excel Montessori Centre. EMC Exam Mate, your ultimate study partner">`;
 
+  const sourceFields = `<label>Type or paste questions or notes <span class="optional">(optional)</span><textarea name="text" rows="6" maxlength="60000"></textarea></label><label>Or upload a Word or PDF file <span class="optional">(optional, up to 8 MB)</span><input name="file" type="file" accept=".docx,.pdf"></label>`;
+
+  async function draftRequest(values) {
+    const file = values.file;
+    const request = { topic: values.topic, text: values.text };
+    if (file?.size) {
+      if (file.size > 8 * 1024 * 1024) throw new Error("Choose a file of up to 8 MB.");
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(new Error("The file could not be read."));
+        reader.readAsDataURL(file);
+      });
+      request.file = { name: file.name, data };
+    }
+    message = "Generating questions. This can take a minute or two.";
+    await render();
+    return api("/api/teacher/ai-draft", { method: "POST", body: request });
+  }
+
   function shell(content) {
     const theme = user?.role === "admin" ? "admin-theme" : "student-theme";
     const dashboard = user?.role === "admin" ? "Administration" : user?.role === "teacher" ? "Teacher dashboard" : "My exams";
@@ -48,7 +68,7 @@
   }
 
   function home() {
-    shell(`${banner}<section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your objective score at once.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
+    shell(`<section class="cover">${banner}<div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div></section><section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your objective score at once.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
   }
 
   function auth(mode) {
@@ -106,11 +126,11 @@
       return;
     }
     const formFields = `<label>Question<textarea name="prompt" rows="3" required></textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective">Objective</option><option value="written">Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="1" required></label></div><div class="options-add">${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" required></label>`).join("")}<label>Correct answer<select name="correct" required><option value="">Choose one</option>${letters.map((letter) => `<option value="${letter}">${letter}</option>`).join("")}</select></label></div>`;
-    shell(`${heading}<form class="panel compact-form" data-form="exam-details"><h2>Exam details</h2><div class="two-col"><label>Title<input name="title" value="${escapeHtml(exam.title)}" maxlength="160" required></label><label>Subject<input name="subject" value="${escapeHtml(exam.subject)}" maxlength="100" required></label></div><div class="two-col"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><label>Instructions<input name="instructions" value="${escapeHtml(exam.instructions)}"></label></div><button class="button small quiet" type="submit">Save details</button></form><section class="section-block"><div class="section-title"><h2>Questions <span class="count-pill">${exam.questions.length}</span></h2></div><div class="question-list">${exam.questions.map(questionEditor).join("") || `<p class="muted">AI questions will appear here. Review and correct them before publishing.</p>`}</div></section><div class="editor-columns"><section class="panel form-panel"><h2>Add a question</h2><form data-form="add-question">${formFields}<button class="button primary" type="submit">Add question</button></form><h2 class="ai-heading">Generate more questions</h2><form data-form="ai-draft"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><button class="button quiet" type="submit">Draft five questions</button></form><p class="form-note">AI drafts include suggested answers. Check every question and correct answer before publishing.</p></section><section class="panel form-panel"><h2>My question bank</h2><p class="muted">Reuse a question from one of your published exams.</p>${bank.map((question) => `<div class="bank-row"><p>${escapeHtml(question.prompt)}<small>${escapeHtml(question.sourceTitle)}</small></p><button class="button small quiet" data-action="copy-question" data-id="${question.id}">Copy</button></div>`).join("") || `<p class="muted">Publish an exam first to build your question bank.</p>`}</section></div><div class="publish-bar"><div><strong>Ready for your students?</strong><small>Check every AI suggestion before publishing.</small></div><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button primary" data-action="publish" data-id="${exam.id}">Approve & publish</button></div>`);
+    shell(`${heading}<form class="panel compact-form" data-form="exam-details"><h2>Exam details</h2><div class="two-col"><label>Title<input name="title" value="${escapeHtml(exam.title)}" maxlength="160" required></label><label>Subject<input name="subject" value="${escapeHtml(exam.subject)}" maxlength="100" required></label></div><div class="two-col"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><label>Instructions<input name="instructions" value="${escapeHtml(exam.instructions)}"></label></div><button class="button small quiet" type="submit">Save details</button></form><section class="section-block"><div class="section-title"><h2>Questions <span class="count-pill">${exam.questions.length}</span></h2></div><div class="question-list">${exam.questions.map(questionEditor).join("") || `<p class="muted">AI questions will appear here. Review and correct them before publishing.</p>`}</div></section><div class="editor-columns"><section class="panel form-panel"><h2>Add a question</h2><form data-form="add-question">${formFields}<button class="button primary" type="submit">Add question</button></form><h2 class="ai-heading">Generate more questions</h2><form data-form="ai-draft"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label>${sourceFields}<button class="button quiet" type="submit">Generate questions</button></form><p class="form-note">AI drafts include suggested answers. Check every question and correct answer before publishing.</p></section><section class="panel form-panel"><h2>My question bank</h2><p class="muted">Reuse a question from one of your published exams.</p>${bank.map((question) => `<div class="bank-row"><p>${escapeHtml(question.prompt)}<small>${escapeHtml(question.sourceTitle)}</small></p><button class="button small quiet" data-action="copy-question" data-id="${question.id}">Copy</button></div>`).join("") || `<p class="muted">Publish an exam first to build your question bank.</p>`}</section></div><div class="publish-bar"><div><strong>Ready for your students?</strong><small>Check every AI suggestion before publishing.</small></div><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button primary" data-action="publish" data-id="${exam.id}">Approve & publish</button></div>`);
   }
 
   function renderNewExam() {
-    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="page-heading"><span class="eyebrow">NEW EXAM</span><h1>Create an exam from a topic.</h1><p>Entering a topic automatically drafts questions for you to review.</p></div><form class="panel form-panel" data-form="new-exam"><label>Exam title<input name="title" placeholder="e.g. Our Environment — Term 2" required maxlength="160"></label><div class="two-col"><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic<input name="topic" placeholder="e.g. Plants and animals" required maxlength="300"></label></div><label>Instructions <span class="optional">(optional)</span><textarea name="instructions" rows="3"></textarea></label><button class="button primary" type="submit">Create draft & generate questions →</button><p class="form-note">Generated questions and answer keys are drafts. Review for accuracy before publishing.</p></form>`);
+    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="page-heading"><span class="eyebrow">NEW EXAM</span><h1>Create an exam.</h1><p>Give a topic, type your questions or notes, or upload a file. Questions are generated for you to review.</p></div><form class="panel form-panel" data-form="new-exam"><label>Exam title<input name="title" placeholder="e.g. Our Environment — Term 2" required maxlength="160"></label><div class="two-col"><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic<input name="topic" placeholder="e.g. Plants and animals" required maxlength="300"></label></div><label>Instructions <span class="optional">(optional)</span><textarea name="instructions" rows="3"></textarea></label>${sourceFields}<button class="button primary" type="submit">Create draft & generate questions →</button><p class="form-note">Generated questions and answer keys are drafts. Review for accuracy before publishing.</p></form>`);
   }
 
   function renderTake(preview = false) {
@@ -301,15 +321,16 @@
           break;
         }
         case "new-exam": {
-          const result = await api("/api/teacher/exams", { method: "POST", body: values });
+          const { text, file, ...details } = values;
+          const result = await api("/api/teacher/exams", { method: "POST", body: details });
           activeExamId = result.exam.id;
           await refresh();
           bank = (await api("/api/teacher/question-bank")).questions;
           screen = "editor";
           try {
-            const generated = await api("/api/teacher/ai-draft", { method: "POST", body: { topic: values.topic } });
+            const generated = await draftRequest(values);
             for (const question of generated.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
-            message = `${generated.questions.length} questions drafted from “${values.topic}”. Review every question and answer before publishing.`;
+            message = `${generated.questions.length} questions drafted. Review every question and answer before publishing.`;
           } catch (error) {
             errorMessage = `The exam draft was saved, but questions could not be generated automatically: ${error.message}`;
           }
@@ -337,7 +358,7 @@
           break;
         }
         case "ai-draft": {
-          const result = await api("/api/teacher/ai-draft", { method: "POST", body: values });
+          const result = await draftRequest(values);
           for (const question of result.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
           message = `${result.questions.length} more AI draft questions added. Review them before publishing.`;
           await refresh();

@@ -102,6 +102,26 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal((await request("/api/student/dashboard", { cookie: teacherCookie })).status, 403);
   assert.equal((await request("/api/admin/teachers", { method: "POST", cookie: teacherCookie, body: {} })).status, 403);
   assert.equal((await request("/api/teacher/ai-draft", { method: "POST", cookie: teacherCookie, body: { topic: "Plants" } })).status, 503);
+  const realFetch = global.fetch;
+  const sent = [];
+  process.env.OPENAI_API_KEY = "test-key";
+  global.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) return realFetch(url, options);
+    sent.push(JSON.parse(options.body).messages[1].content);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ questions: [{ prompt: "What is a plant?", kind: "written", marks: 2 }] }) } }] });
+  };
+  const draft = (body) => request("/api/teacher/ai-draft", { method: "POST", cookie: teacherCookie, body });
+  assert.equal((await draft({ text: "Plants make food." })).status, 200);
+  const docx = await fs.readFile(path.join(__dirname, "sample.docx"));
+  assert.equal((await draft({ file: { name: "notes.docx", data: docx.toString("base64") } })).status, 200);
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2 * 1024 * 1024, 32)]).toString("base64");
+  assert.equal((await draft({ file: { name: "notes.pdf", data: pdf } })).status, 200);
+  assert.equal((await draft({ file: { name: "notes.exe", data: "aGVsbG8=" } })).status, 400);
+  assert.match(sent[0][0].text, /Plants make food/);
+  assert.match(sent[1][0].text, /Roots & leaves/);
+  assert.equal(sent[2][1].type, "file");
+  global.fetch = realFetch;
+  delete process.env.OPENAI_API_KEY;
   const teacherDashboard = await request("/api/teacher/dashboard", { cookie: teacherCookie });
   assert.deepEqual(teacherDashboard.payload.students.map((student) => student.id), [pupilA.id]);
   assert.deepEqual(teacherDashboard.payload.exams, []);
