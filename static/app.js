@@ -153,6 +153,7 @@
   function setTheme(mode) {
     document.documentElement.dataset.theme = mode;
     try { localStorage.setItem("theme", mode); } catch {}
+    document.querySelector('meta[name="theme-color"]').content = mode === "light" ? "#ffffff" : "#0b1127";
   }
 
   try { if (localStorage.getItem("theme") === "light") setTheme("light"); } catch {}
@@ -165,6 +166,55 @@
     toggle.textContent = themeLabel();
   });
 
+  // Installing puts Exam Mate on the home screen, where it opens in its own window.
+  const installed = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  // iPhones and iPads have no install prompt, so they are told where the option is.
+  const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let installPrompt = null;
+  const canInstall = () => !installed && Boolean(installPrompt || appleTouch);
+  const installButton = (classes) => `<button type="button" class="${classes}" data-install ${canInstall() ? "" : "hidden"}>Install app</button>`;
+  const showInstall = () => app.querySelectorAll("[data-install]").forEach((button) => { button.hidden = !canInstall(); });
+  window.addEventListener("beforeinstallprompt", (event) => { event.preventDefault(); installPrompt = event; showInstall(); });
+  window.addEventListener("appinstalled", () => { installPrompt = null; showInstall(); });
+  app.addEventListener("click", async (event) => {
+    if (!event.target.closest("[data-install]")) return;
+    if (!installPrompt) return window.alert("To install Exam Mate: tap the Share button in your browser, then \"Add to Home Screen\".");
+    const prompt = installPrompt;
+    installPrompt = null;
+    await prompt.prompt();
+    showInstall();
+  });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+  // Each screen gets a history entry, so the phone's back button goes back a screen instead of closing the app.
+  const currentView = () => ({ who: user?.id || "", screen, activeExamId, viewedId, chatId: chat.activeId, scoresId: screen === "scores" ? scoreData.exam.id : "" });
+  function remember() {
+    const view = currentView();
+    const last = history.state;
+    // Signing in or out replaces the entry, so back never returns to a sign-in page or someone else's screen.
+    if (!last || last.who !== view.who) history.replaceState(view, "");
+    else if (Object.keys(view).some((key) => view[key] !== last[key])) history.pushState(view, "");
+  }
+  window.addEventListener("popstate", async (event) => {
+    const view = event.state;
+    if (!view) return;
+    if (view.who !== (user?.id || "")) return history.back();
+    if (answering() && !window.confirm("Leave the exam? Your answers are kept on this device until you submit.")) return history.pushState(currentView(), "");
+    try {
+      ({ screen, activeExamId, viewedId } = view);
+      if (screen === "scores") scoreData = await api(`/api/teacher/exams/${view.scoresId}/scores`);
+      else if (user) await refresh();
+      if (screen === "messages") { chat = { ...chat, activeId: view.chatId, thread: null }; await loadChat(); }
+      // A paper that has been handed in can't be opened again.
+      if (screen === "take" && studentData.submissions.some((item) => item.examId === activeExamId)) screen = "student";
+      // The browser is already on this entry; keep it in step so nothing new is pushed.
+      history.replaceState(currentView(), "");
+      await render();
+    } catch (error) {
+      await fail(error);
+    }
+  });
+
   function shell(content) {
     const theme = user?.role === "admin" ? "admin-theme" : "student-theme";
     const dashboard = user?.role === "admin" ? "Administration" : user?.role === "teacher" ? "Teacher dashboard" : "My exams";
@@ -173,7 +223,8 @@
       : screen === "home"
         ? `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a><a href="#" data-screen="admin-login">Admin sign in</a>`
         : `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a>`;
-    app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><img class="brand-crest" src="static/logo-crest.png" alt="Excel Montessori Centre"> EMC Exam Mate</a><nav>${navigation}<button class="nav-button theme-toggle" type="button" data-theme-toggle>${themeLabel()}</button></nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">EMC Exam Mate <span>•</span> Made for Ghanaian classrooms</footer>`;
+    app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><img class="brand-crest" src="static/logo-crest.png" alt="Excel Montessori Centre"> EMC Exam Mate</a><nav>${navigation}<button class="nav-button theme-toggle" type="button" data-theme-toggle>${themeLabel()}</button></nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">EMC Exam Mate <span>•</span> Made for Ghanaian classrooms ${installButton("text-button")}</footer>`;
+    remember();
     message = "";
     errorMessage = "";
     restoreDrafts();
@@ -308,7 +359,7 @@
   });
 
   function home() {
-    shell(`<div class="slogan-track">${slogan}</div><section class="cover">${banner}<div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div></section><section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your score and see what to fix.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
+    shell(`<div class="slogan-track">${slogan}</div><section class="cover">${banner}<div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a>${installButton("button quiet")}</div></section><section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your score and see what to fix.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
   }
 
   const slogan = `<p class="slogan" aria-label="We are the best and our work will prove it">${"WE ARE THE BEST AND OUR WORK WILL PROVE IT.".split(" ").map((word, index) => `<span aria-hidden="true" style="--i:${index}">${word}</span>`).join(" ")}</p>`;

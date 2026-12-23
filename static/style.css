@@ -357,3 +357,10 @@ button:disabled { opacity: .6; cursor: progress; }
   .chat.open .chat-thread { display: flex; }
   .chat-back { display: inline; }
 }
+
+/* Installed app: keep clear of the notch and the home bar. */
+.topbar { padding-top: env(safe-area-inset-top); padding-left: max(env(safe-area-inset-left), calc((100vw - 1180px)/2), 20px); padding-right: max(env(safe-area-inset-right), calc((100vw - 1180px)/2), 20px); height: calc(64px + env(safe-area-inset-top)); }
+.footer { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+@media (max-width: 680px) { .topbar { height: auto; min-height: calc(56px + env(safe-area-inset-top)); padding-top: calc(8px + env(safe-area-inset-top)); padding-left: max(env(safe-area-inset-left), 15px); padding-right: max(env(safe-area-inset-right), 15px); } }
+@media (display-mode: standalone) { body { overscroll-behavior-y: contain; } }
+.cover .actions { justify-content: center; margin-inline: 15px; }

@@ -51,6 +51,7 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal((await request("/api/session")).payload.user, null);
   assert.equal((await request("/api/admin/dashboard")).status, 401);
   assert.equal((await request("/server.js")).status, 404);
+  for (const file of ["/sw.js", "/static/app.webmanifest"]) assert.equal((await fetch(`${baseUrl}${file}`)).status, 200);
   assert.equal((await request("/README.md")).status, 404);
   assert.equal((await request("/api/register", { method: "POST", body: { email: "pupil@example.test" } })).status, 404);
 
