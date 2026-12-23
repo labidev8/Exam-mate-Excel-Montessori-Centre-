@@ -281,3 +281,10 @@ body { overflow-x: clip; }
 @keyframes slogan-in { from { opacity: 0; translate: 0 24px; } to { opacity: 1; translate: 0 0; } }
 @keyframes slogan-wave { 0%, 30%, 100% { transform: translateY(0) scale(1); } 15% { transform: translateY(-8px) scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .slogan span { animation: none; } }
+
+/* Front page: the slogan also glides across the screen, again and again. */
+.slogan-track { container-type: inline-size; overflow: hidden; margin-bottom: 22px; padding: 14px 0 6px; border-block: 2px solid #ffd45c; }
+.slogan-track .slogan { width: max-content; margin: 0; white-space: nowrap; animation: slogan-glide 16s linear infinite; }
+@keyframes slogan-glide { from { transform: translateX(100cqw); } to { transform: translateX(-100%); } }
+.slogan-track:hover .slogan { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .slogan-track .slogan { width: auto; white-space: normal; animation: none; } }
