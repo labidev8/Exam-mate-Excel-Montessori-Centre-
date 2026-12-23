@@ -154,12 +154,12 @@
   }
 
   function signInSheet() {
-    const rows = adminData.students.map((student) => `<tr><td>${escapeHtml(student.name)}</td><td>${escapeHtml(student.email)}</td><td>${student.password ? `<code>${escapeHtml(student.password)}</code>` : `<button class="text-button" data-action="reset-password" data-id="${student.id}">Set password to show it</button>`}</td></tr>`).join("");
+    const rows = adminData.students.map((student) => `<tr><td data-label="Student"><span>${escapeHtml(student.name)}</span></td><td data-label="Email"><span>${escapeHtml(student.email)}</span></td><td data-label="Password"><span>${student.password ? `<code>${escapeHtml(student.password)}</code>` : `<button class="text-button" data-action="reset-password" data-id="${student.id}">Set password to show it</button>`}</span></td></tr>`).join("");
     return `<section class="section-block panel sign-in-sheet"><h2>Student emails and passwords</h2>${rows ? `<div class="table-scroll"><table><thead><tr><th>Student</th><th>Email</th><th>Password</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="muted">Create a student account to see it here.</p>`}</section>`;
   }
 
   const adminExam = (examId) => adminData.exams.find((exam) => exam.id === examId);
-  const table = (headings, rows, empty) => rows.length ? `<div class="table-scroll"><table><thead><tr>${headings.map((heading) => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
+  const table = (headings, rows, empty) => rows.length ? `<div class="table-scroll"><table><thead><tr>${headings.map((heading) => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((value, index) => `<td data-label="${headings[index]}"><span>${value}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
   const tableSection = (title, content) => `<section class="section-block panel sign-in-sheet"><h2>${title}</h2>${content}</section>`;
   const viewButton = (action, id) => `<button class="button small quiet" data-action="${action}" data-id="${id}">View page</button>`;
 
