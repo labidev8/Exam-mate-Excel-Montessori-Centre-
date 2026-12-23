@@ -156,6 +156,10 @@
     shell(`<div class="dashboard-head"><div><span class="eyebrow">ADMINISTRATION</span><h1>School accounts</h1><p>Create accounts and manage teacher assignments.</p></div></div><div class="editor-columns">${accountForm("teacher")}${accountForm("student")}</div><section class="section-block panel form-panel"><div class="section-title"><h2>Teachers</h2></div>${teacherRows}</section><section class="section-block panel form-panel"><div class="section-title"><h2>Students</h2></div>${studentRows}</section><p class="notice">Share account emails and passwords with your school community using your approved channels.</p>`);
   }
 
+  function aiGenerator() {
+    return `<section class="panel form-panel ai-generator"><h2>✦ AI question generator</h2><p class="muted">Upload your lesson as a PDF or Word file and the AI writes 30 objective and 20 written questions. You check them before your students see them.</p><form data-form="new-exam"><div class="ai-fields"><label>Exam title<input name="title" placeholder="e.g. Plants test" required maxlength="160"></label><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic<input name="topic" placeholder="e.g. Parts of a plant" required maxlength="300"></label></div>${sourceFields}<button class="button primary" type="submit">Generate questions</button></form></section>`;
+  }
+
   function teacher() {
     const cards = teacherData.exams.length ? `<div class="exam-grid admin-exam-grid">${teacherData.exams.map((exam) => `<article class="exam-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="status ${exam.status}">${exam.status}</span></div><h3>${escapeHtml(exam.title)}</h3><p>${exam.questions.length} questions · ${escapeHtml(exam.topic)}</p><div class="card-actions">${exam.status === "draft" ? `<button class="button small primary" data-action="edit-exam" data-id="${exam.id}">Edit draft</button>` : `<button class="button small primary" data-action="scores" data-id="${exam.id}">View scores</button>`}<button class="button small quiet" data-action="preview" data-id="${exam.id}">Preview</button><button class="text-button" data-action="word" data-id="${exam.id}">Export Word</button><button class="text-button danger-text" data-action="delete-exam" data-id="${exam.id}">Delete</button></div></article>`).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>No exams yet</h3><p>Create an exam from a topic to automatically draft questions.</p></div>`;
     const students = teacherData.students.length ? teacherData.students.map((student) => `<div class="student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div></div>`).join("") : `<p class="muted">The administrator has not assigned students to you yet.</p>`;
@@ -163,7 +167,7 @@
       const exam = teacherData.exams.find((item) => item.id === submission.examId);
       return exam ? `<div class="score-row"><button class="link-button" data-action="scores" data-id="${exam.id}"><strong>${escapeHtml(submission.student.name)}</strong>, ${escapeHtml(exam.title)}</button><span>${scoreLabel(submission, exam)}</span></div>` : "";
     }).join("") : `<p class="muted">No results from your assigned students yet.</p>`;
-    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER SPACE</span><h1>Hello, ${escapeHtml(teacherData.user.name.split(" ")[0])}</h1><p>Only students assigned to you are shown here.</p></div><button class="button primary" data-action="new-exam">＋ New exam</button></div>${nextSteps()}<div class="admin-dashboard-grid"><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students</h2><span class="count-pill">${teacherData.students.length}</span></div>${students}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>My exams</h2></div>${cards}</section></div><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students’ scores</h2></div>${scores}</section></div></div>`);
+    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER SPACE</span><h1>Hello, ${escapeHtml(teacherData.user.name.split(" ")[0])}</h1><p>Only students assigned to you are shown here.</p></div><button class="button primary" data-action="new-exam">＋ New exam</button></div>${nextSteps()}${aiGenerator()}<div class="admin-dashboard-grid"><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students</h2><span class="count-pill">${teacherData.students.length}</span></div>${students}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>My exams</h2></div>${cards}</section></div><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students’ scores</h2></div>${scores}</section></div></div>`);
   }
 
   function studentScore(result) {
@@ -248,7 +252,10 @@
           if (finished && !document.activeElement?.matches("input, textarea")) { scoreData = fresh; await render(); return; }
         } else {
           await refresh();
-          if (screen === watched) { await render(); return; }
+          // Don't redraw over something the teacher is filling in.
+          const form = app.querySelector(".ai-generator form");
+          const typing = form && (form.contains(document.activeElement) || [...form.querySelectorAll("input, textarea")].some((field) => field.value));
+          if (screen === watched && !typing) { await render(); return; }
         }
       } catch {}
       watchMarking();
