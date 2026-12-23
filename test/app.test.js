@@ -217,10 +217,11 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal(submitted.status, 201);
   assert.deepEqual({ score: submitted.payload.score, total: submitted.payload.total }, { score: 3, total: 3 });
   assert.equal((await request(`/api/student/exams/${examId}/submit`, { method: "POST", cookie: studentCookie, body: { answers: {} } })).status, 409);
-  // No key here, so AI marking fails and the teacher marks by hand; pupils see nothing until approval.
+  // No key here, so AI marking fails; pupils see no answers until the paper is marked.
   const waiting = (await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0];
-  assert.equal(waiting.reviewed, undefined);
-  assert.equal(waiting.written, undefined);
+  assert.equal(waiting.reviewed, false);
+  assert.equal(waiting.marked, false);
+  assert.equal(waiting.questions, undefined);
   process.env.OPENAI_API_KEY = "test-key";
   global.fetch = async (url, options) => String(url).startsWith("https://api.openai.com/")
     ? Response.json({ choices: [{ message: { content: JSON.stringify({ results: [{ id: writtenId, marks: 9, feedback: "Good." }], advice: "Practise input devices." }) } }] })
@@ -236,12 +237,14 @@ test("administration, teacher assignments, and student exam access are isolated 
   delete process.env.OPENAI_API_KEY;
   assert.equal(marked.written[writtenId].marks, 2, "marks are capped at the maximum");
   assert.equal(marked.advice, "Practise input devices.");
-  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0].written, undefined);
+  const instant = (await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0];
+  assert.deepEqual([instant.score, instant.total, instant.reviewed], [5, 5, false]);
+  assert.deepEqual(instant.questions.map((question) => question.correct), ["B. CPU", ""]);
   const review = (marks, cookie) => request(`/api/teacher/submissions/${submissionId}/review`, { method: "POST", cookie, body: { marks: { [writtenId]: marks } } });
   assert.equal((await review(5, teacherCookie)).status, 400);
   assert.equal((await review(1, teacherBCookie)).status, 404);
   assert.equal((await review(1, teacherCookie)).status, 200);
-  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0].written[0].marks, 1);
+  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0].score, 4);
 
   const results = await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie });
   assert.equal(results.payload.submissions[0].answers[writtenId], "keyboard");

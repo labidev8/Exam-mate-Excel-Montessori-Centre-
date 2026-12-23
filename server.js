@@ -264,16 +264,30 @@ async function markSubmission(submissionId) {
   });
 }
 
-// What a pupil may see: written marks only once the teacher has approved them.
+// What a pupil may see: nothing until both parts are marked, then every answer with what was right.
 function studentResult(exam, submission) {
-  const { examId, score, total, submittedAt, reviewedAt } = submission;
-  const result = { examId, score, total, submittedAt, hasWritten: Boolean(exam?.questions.some((question) => question.kind === "written")) };
-  if (reviewedAt && exam) {
-    result.reviewed = true;
-    result.comment = submission.comment || "";
-    result.written = exam.questions.filter((question) => question.kind === "written").map((question) => ({ prompt: question.prompt, max: question.marks, ...submission.written?.[question.id] }));
-  }
-  return result;
+  const { examId, submittedAt, reviewedAt, marking } = submission;
+  const hasWritten = Boolean(exam?.questions.some((question) => question.kind === "written"));
+  const marked = Boolean(exam) && (!hasWritten || Boolean(reviewedAt) || marking === "ready");
+  const result = { examId, submittedAt, hasWritten, marked, marking, reviewed: Boolean(reviewedAt) };
+  if (!marked) return result;
+  // Numbered as on the paper the pupil sat: tick-box questions first.
+  const ordered = [...exam.questions].sort((a, b) => (a.kind === "written") - (b.kind === "written"));
+  const questions = ordered.map((question) => {
+    const given = submission.answers[question.id] || "";
+    const item = { prompt: question.prompt, kind: question.kind, max: question.marks };
+    if (question.kind === "objective") {
+      const text = (letter) => letter ? `${letter}. ${question.options[letter]}` : "";
+      return { ...item, marks: given === question.correct ? question.marks : 0, answer: text(given), correct: text(question.correct) };
+    }
+    const mark = submission.written?.[question.id];
+    return { ...item, marks: mark?.marks || 0, answer: given, correct: question.answer || "", feedback: mark?.feedback || "" };
+  });
+  const part = (kind) => questions.filter((item) => item.kind === kind)
+    .reduce((sum, item) => ({ score: sum.score + item.marks, total: sum.total + item.max }), { score: 0, total: 0 });
+  const objective = part("objective");
+  const written = part("written");
+  return { ...result, score: objective.score + written.score, total: objective.total + written.total, objective, written, comment: submission.comment || "", questions };
 }
 
 function secureRequest(req) {
@@ -496,7 +510,7 @@ async function handle(req, res) {
       data.submissions.push(submission);
       await writeData(data);
       if (hasWritten) markSubmission(submission.id).catch((error) => console.error(error));
-      return json(res, 201, { score, total, message: `Exam submitted. Your objective score is ${score} out of ${total}.${hasWritten ? " Your teacher will check your written answers." : ""}` });
+      return json(res, 201, { score, total, message: hasWritten ? "Exam submitted. The AI is marking your paper." : `Exam submitted. You scored ${score} out of ${total}.` });
     }
   }
 
@@ -576,7 +590,7 @@ async function handle(req, res) {
     }
     Object.assign(submission, { written, comment: String(input.comment || "").trim().slice(0, 1000), marking: "ready", reviewedAt: new Date().toISOString() });
     await writeData(data);
-    return json(res, 200, { message: "Marks approved. The pupil can now see them." });
+    return json(res, 200, { message: "Saved. The pupil can now see your marks and feedback." });
   }
   if (method === "POST" && url.pathname === "/api/teacher/exams") {
     const exam = {
