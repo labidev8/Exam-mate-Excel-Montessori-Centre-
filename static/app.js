@@ -22,24 +22,66 @@
     || studentData?.exams.find((exam) => exam.id === examId);
 
   async function api(url, options = {}) {
-    const response = await fetch(url, {
-      credentials: "same-origin",
-      ...options,
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    const result = response.status === 204 ? {} : await response.json();
-    if (!response.ok) throw new Error(result.error || "Something went wrong. Please try again.");
+    let response;
+    try {
+      response = await fetch(url, {
+        credentials: "same-origin",
+        ...options,
+        headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
+        body: options.body ? JSON.stringify(options.body) : undefined,
+      });
+    } catch {
+      throw new Error("No connection. Check your internet and try again.");
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw Object.assign(new Error(result?.error || "The server did not answer. Wait a moment and try again."), { status: response.status });
     return result;
   }
+
+  // Shows a message without redrawing the page, so nothing typed or ticked is lost.
+  function flash(text, kind = "error") {
+    const page = app.querySelector(".page");
+    if (!page) return;
+    page.querySelectorAll(":scope > .flash").forEach((item) => item.remove());
+    const box = document.createElement("div");
+    box.className = `flash ${kind}`;
+    box.setAttribute("role", kind === "error" ? "alert" : "status");
+    box.textContent = text;
+    page.prepend(box);
+    box.scrollIntoView({ block: "center" });
+  }
+
+  async function fail(error) {
+    // Tabs share one sign-in, so another tab may have signed out or changed account.
+    if (user && (error.status === 401 || (error.status === 403 && error.message.includes("permission")))) {
+      try {
+        user = (await api("/api/session")).user;
+        adminData = null; teacherData = null; studentData = null;
+        screen = user ? user.role : "home";
+        errorMessage = user ? `This browser is now signed in as ${user.name}. Sign out and sign in again to use another account.` : "You were signed out. Please sign in again.";
+        await render();
+        return;
+      } catch {}
+    }
+    flash(error.message);
+  }
+
+  // Forms and buttons still waiting for the server, so a second tap does nothing.
+  const busy = new Set();
+  const answering = () => screen === "take" && Boolean(app.querySelector(".exam-form input:checked") || [...app.querySelectorAll(".exam-form textarea")].some((field) => field.value.trim()));
+  window.addEventListener("beforeunload", (event) => {
+    if (!answering()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
 
   const banner = `<img class="logo-banner" src="static/logo-banner.jpg" width="1244" height="450" alt="Excel Montessori Centre. EMC Exam Mate, your ultimate study partner">`;
 
   const sourceFields = `<label>Type or paste questions or notes <span class="optional">(optional)</span><textarea name="text" rows="6" maxlength="60000"></textarea></label><label>Or upload a PDF or Word file to get 30 objective and 20 written questions <span class="optional">(up to 8 MB)</span><input name="file" type="file" accept=".docx,.pdf"></label>`;
 
-  async function draftRequest(values) {
+  async function draftRequest(values, examId, notify) {
     const file = values.file;
-    const request = { topic: values.topic, text: values.text, examId: activeExamId };
+    const request = { topic: values.topic, text: values.text, examId };
     if (file?.size) {
       if (file.size > 8 * 1024 * 1024) throw new Error("Choose a file of up to 8 MB.");
       const data = await new Promise((resolve, reject) => {
@@ -50,8 +92,7 @@
       });
       request.file = { name: file.name, data };
     }
-    message = file?.size ? "Writing 30 objective and 20 written questions. This can take a few minutes, so keep this page open." : "Generating questions. This can take a minute or two.";
-    await render();
+    await notify(file?.size ? "Writing 30 objective and 20 written questions. This can take a few minutes, so keep this page open." : "Generating questions. This can take a minute or two.");
     return api("/api/teacher/ai-draft", { method: "POST", body: request });
   }
 
@@ -127,6 +168,7 @@
     app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><img class="brand-crest" src="static/logo-crest.png" alt="Excel Montessori Centre"> EMC Exam Mate</a><nav>${navigation}<button class="nav-button theme-toggle" type="button" data-theme-toggle>${themeLabel()}</button></nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">EMC Exam Mate <span>•</span> Made for Ghanaian classrooms</footer>`;
     message = "";
     errorMessage = "";
+    app.querySelector(".flash")?.scrollIntoView({ block: "center" });
   }
 
   function home() {
@@ -441,6 +483,10 @@
   });
 
   app.addEventListener("click", async (event) => {
+    if (answering() && event.target.closest("[data-screen], [data-action]")) {
+      event.preventDefault();
+      if (!window.confirm("Leave the exam? Your answers will be lost.")) return;
+    }
     const screenLink = event.target.closest("[data-screen]");
     if (screenLink) {
       event.preventDefault();
@@ -452,6 +498,10 @@
     const action = button.dataset.action;
     const targetId = button.dataset.id;
     const exam = examById(targetId);
+    const key = `${action}:${targetId}`;
+    event.preventDefault();
+    if (busy.has(key)) return;
+    busy.add(key);
     try {
       if (action === "dashboard") { screen = user.role; await refresh(); }
       else if (action === "student-dashboard") screen = "student";
@@ -483,7 +533,7 @@
         const result = await api(`/api/admin/users/${targetId}/reset-password`, { method: "POST", body: { password } });
         message = `${result.message} Password: ${result.temporaryPassword}`;
         await refresh();
-      } else if (action === "remove-account" && window.confirm(`Remove this ${button.dataset.role} account and its related records?`)) {
+      } else if (action === "remove-account" && window.confirm(button.dataset.role === "teacher" ? "Remove this teacher account? Their exams and all students' results for those exams will be deleted for good." : `Remove this ${button.dataset.role} account and its results? This cannot be undone.`)) {
         const result = await api(`/api/admin/users/${targetId}`, { method: "DELETE", body: { confirm: true } });
         message = result.message;
         await refresh();
@@ -509,8 +559,9 @@
       else if (action === "download-scores") csvDownload(scoreData.submissions, [scoreData.exam], `${scoreData.exam.title}-scores.csv`);
       await render();
     } catch (error) {
-      errorMessage = error.message;
-      await render();
+      await fail(error);
+    } finally {
+      busy.delete(key);
     }
   });
 
@@ -519,6 +570,17 @@
     if (!form) return;
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form).entries());
+    const type = form.dataset.form;
+    const key = type === "new-exam" || type === "ai-draft" ? "generate" : `${type}:${form.dataset.id || form.dataset.role || ""}`;
+    if (busy.has(key)) return flash("Still working. Please wait.", "success");
+    if (type === "take-exam") {
+      const blank = [...form.querySelectorAll("textarea")].filter((field) => !field.value.trim()).length;
+      if (blank && !window.confirm(`You have not answered ${blank} written question${blank === 1 ? "" : "s"}. Submit anyway?`)) return;
+    }
+    busy.add(key);
+    const buttons = form.querySelectorAll('button[type="submit"]');
+    buttons.forEach((button) => { button.disabled = true; });
+    let unsentText = "";
     try {
       switch (form.dataset.form) {
         case "auth": {
@@ -546,15 +608,17 @@
         case "new-exam": {
           const { text, file, ...details } = values;
           const result = await api("/api/teacher/exams", { method: "POST", body: details });
-          activeExamId = result.exam.id;
+          const examId = result.exam.id;
+          activeExamId = examId;
           await refresh();
           bank = (await api("/api/teacher/question-bank")).questions;
           screen = "editor";
           try {
-            const generated = await draftRequest(values);
-            for (const question of generated.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
+            const generated = await draftRequest(values, examId, (text) => { message = text; return render(); });
+            for (const question of generated.questions) await api(`/api/teacher/exams/${examId}/questions`, { method: "POST", body: question });
             message = `${summarise(generated.questions)} drafted. Next: check each question and answer, then press Approve & publish.`;
           } catch (error) {
+            unsentText = values.text;
             errorMessage = `The exam draft was saved, but questions could not be generated automatically: ${error.message}`;
           }
           await refresh();
@@ -583,11 +647,12 @@
         case "ai-draft": {
           const replace = event.submitter?.value === "replace";
           if (replace && !window.confirm("Replace all the questions in this draft with new ones?")) return;
-          const old = replace ? examById(activeExamId).questions : [];
-          const result = await draftRequest(values);
-          for (const question of result.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
+          const examId = activeExamId;
+          const old = replace ? examById(examId).questions : [];
+          const result = await draftRequest(values, examId, (text) => flash(text, "success"));
+          for (const question of result.questions) await api(`/api/teacher/exams/${examId}/questions`, { method: "POST", body: question });
           // Old questions go only once the new ones are saved, so a failure loses nothing.
-          for (const question of old) await api(`/api/teacher/exams/${activeExamId}/questions/${question.id}`, { method: "DELETE" });
+          for (const question of old) await api(`/api/teacher/exams/${examId}/questions/${question.id}`, { method: "DELETE" });
           message = `${summarise(result.questions)} ${replace ? "replaced the old ones" : "added"}. Review them before publishing.`;
           await refresh();
           break;
@@ -617,9 +682,21 @@
         default: return;
       }
       await render();
+      const notes = app.querySelector('[data-form="ai-draft"] textarea[name="text"]');
+      if (unsentText && notes) notes.value = unsentText;
     } catch (error) {
-      errorMessage = error.message;
-      await render();
+      // The first answer can arrive even when the phone never hears back.
+      if (type === "take-exam" && error.status === 409) {
+        try {
+          await refresh();
+          message = "This exam has already been submitted.";
+          screen = "student";
+          await render();
+        } catch (next) { await fail(next); }
+      } else await fail(error);
+    } finally {
+      busy.delete(key);
+      buttons.forEach((button) => { button.disabled = false; });
     }
   });
 

@@ -321,3 +321,4 @@ body { overflow-x: clip; }
   .publish-bar small { display: none; }
   .cover { min-height: 0; }
 }
+button:disabled { opacity: .6; cursor: progress; }
