@@ -11,6 +11,7 @@ process.env.EXAMMATE_DATA_FILE = path.join(temporaryDirectory, "data.json");
 process.env.ADMIN_EMAIL = "admin@example.test";
 process.env.ADMIN_PASSWORD = "school-admin-pass";
 delete process.env.OPENAI_API_KEY;
+delete process.env.GEMINI_API_KEY;
 
 const { createServer } = require("../server");
 let server;
@@ -130,6 +131,15 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.ok(sent.some((content) => content[1]?.type === "file"));
   global.fetch = realFetch;
   delete process.env.OPENAI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-key";
+  global.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://generativelanguage.googleapis.com/")) return realFetch(url, options);
+    assert.equal(JSON.parse(options.body).contents[0].parts[0].text, "Source material:\nPlants make food.");
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: [{ prompt: "What is a leaf?", kind: "written", marks: 1 }] }) }] } }] });
+  };
+  assert.equal((await draft({ text: "Plants make food." })).payload.questions[0].prompt, "What is a leaf?");
+  global.fetch = realFetch;
+  delete process.env.GEMINI_API_KEY;
   const teacherDashboard = await request("/api/teacher/dashboard", { cookie: teacherCookie });
   assert.deepEqual(teacherDashboard.payload.students.map((student) => student.id), [pupilA.id]);
   assert.deepEqual(teacherDashboard.payload.exams, []);

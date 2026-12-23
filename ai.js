@@ -1,34 +1,59 @@
 "use strict";
 
-// Everything that talks to OpenAI: drafting questions and marking written answers.
+// Everything that talks to the AI provider (Gemini or OpenAI): drafting questions and marking written answers.
 const FILE_OBJECTIVES = 30;
 const FILE_WRITTEN = 20;
 
-async function chat(system, content) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) throw Object.assign(new Error("AI is not configured. Set OPENAI_API_KEY to enable it."), { status: 503 });
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+const unexpected = () => Object.assign(new Error("The AI returned an unexpected format. Please try again."), { status: 502 });
+
+async function post(url, headers, body, noCredit) {
+  const response = await fetch(url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      response_format: { type: "json_object" },
-      messages: [{ role: "system", content: system }, { role: "user", content }],
-    }),
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(120000),
   });
-  if (!response.ok) {
-    const failure = await response.json().catch(() => ({}));
-    const message = failure.error?.type === "insufficient_quota"
-      ? "The school's OpenAI account has no credit. Add credit at platform.openai.com under Billing, then try again."
-      : `AI provider returned ${response.status}.`;
-    throw Object.assign(new Error(message), { status: 502 });
-  }
-  const result = await response.json();
+  if (response.ok) return response.json();
+  const failure = await response.json().catch(() => ({}));
+  const message = failure.error?.details?.some((detail) => detail.reason === "API_KEY_INVALID") || response.status === 401
+    ? "The AI key is not valid. Ask your administrator to replace it."
+    : failure.error?.type === "insufficient_quota" ? noCredit
+    : response.status === 429 ? "The AI's usage limit is reached. Wait a minute and try again."
+    : `AI provider returned ${response.status}.`;
+  throw Object.assign(new Error(message), { status: 502 });
+}
+
+// Google Gemini has a free tier, so it is used whenever its key is set.
+async function gemini(key, system, content) {
+  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const parts = content.map((part) => part.type === "file"
+    ? { inlineData: { mimeType: "application/pdf", data: part.file.file_data.split(",")[1] } }
+    : { text: part.text });
+  const result = await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { "x-goog-api-key": key }, {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: { responseMimeType: "application/json" },
+  });
+  return result.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");
+}
+
+async function openai(key, system, content) {
+  const result = await post("https://api.openai.com/v1/chat/completions", { Authorization: `Bearer ${key}` }, {
+    model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+    response_format: { type: "json_object" },
+    messages: [{ role: "system", content: system }, { role: "user", content }],
+  }, "The school's OpenAI account has no credit. Add credit at platform.openai.com under Billing, then try again.");
+  return result.choices?.[0]?.message?.content;
+}
+
+async function chat(system, content) {
+  const { GEMINI_API_KEY, OPENAI_API_KEY } = process.env;
+  if (!GEMINI_API_KEY && !OPENAI_API_KEY) throw Object.assign(new Error("AI is not configured. Set GEMINI_API_KEY or OPENAI_API_KEY to enable it."), { status: 503 });
+  const reply = GEMINI_API_KEY ? await gemini(GEMINI_API_KEY, system, content) : await openai(OPENAI_API_KEY, system, content);
   try {
-    return JSON.parse(result.choices[0].message.content);
+    return JSON.parse(reply);
   } catch {
-    throw Object.assign(new Error("The AI returned an unexpected format. Please try again."), { status: 502 });
+    throw unexpected();
   }
 }
 
