@@ -54,6 +54,7 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal((await request("/README.md")).status, 404);
   assert.equal((await request("/api/register", { method: "POST", body: { email: "pupil@example.test" } })).status, 404);
 
+  assert.equal((await fetch(`${baseUrl}/`, { method: "HEAD" })).status, 200);
   const adminCookie = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, "admin");
   assert.equal((await request("/api/teacher/dashboard", { cookie: adminCookie })).status, 403);
   assert.equal((await request("/api/student/dashboard", { cookie: adminCookie })).status, 403);
@@ -101,6 +102,9 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal((await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Short Pass", password: "abc" } })).status, 400);
   for (const extra of [named, namesake]) await request(`/api/admin/users/${extra.payload.user.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } });
 
+  const wrongPage = await request("/api/login", { method: "POST", body: { email: teacherA.email, password: teacherAResult.payload.temporaryPassword, role: "student" } });
+  assert.equal(wrongPage.status, 401);
+  assert.match(wrongPage.payload.error, /Teacher sign in/);
   const teacherCookie = await login(teacherA.email, teacherAResult.payload.temporaryPassword, "teacher");
   assert.equal((await request("/api/admin/dashboard", { cookie: teacherCookie })).status, 403);
   assert.equal((await request("/api/student/dashboard", { cookie: teacherCookie })).status, 403);

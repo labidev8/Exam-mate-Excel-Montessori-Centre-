@@ -141,6 +141,7 @@ function requireRole(user, role) {
 }
 
 async function body(req, limit = MAX_BODY) {
+  if (req.input) return req.input;
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
@@ -347,7 +348,8 @@ function createAccount(data, role, input, teacherId = null) {
 
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-  const method = req.method;
+  // Uptime checkers ask with HEAD, which gets the same answer as GET without the body.
+  const method = req.method === "HEAD" ? "GET" : req.method;
   const secure = process.env.NODE_ENV === "production";
 
   if (method === "GET" && url.pathname.startsWith("/api/")) {
@@ -431,7 +433,7 @@ async function handle(req, res) {
     const email = String(input.email || "").trim().toLowerCase();
     const password = String(input.password || "");
     const role = ["admin", "teacher", "student"].includes(input.role) ? input.role : "student";
-    const user = data.users.find((item) => item.email === email && item.role === role);
+    const user = data.users.find((item) => item.email === email);
     if (user?.lockedUntil > Date.now()) {
       const minutes = Math.ceil((user.lockedUntil - Date.now()) / 60000);
       return json(res, 429, { error: `Sign-in is locked. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` });
@@ -441,12 +443,18 @@ async function handle(req, res) {
         user.failures += 1;
         if (user.failures >= 5) { user.failures = 0; user.lockedUntil = Date.now() + LOCK_TIME; }
         await writeData(data);
-        if (user.lockedUntil) return json(res, 429, { error: "Too many incorrect attempts. Sign-in is locked for 15 minutes." });
+        if (user.lockedUntil > Date.now()) return json(res, 429, { error: "Too many incorrect attempts. Sign-in is locked for 15 minutes." });
       }
       return json(res, 401, { error: "Email or password is incorrect." });
     }
+    // Only someone with the right password learns which sign-in page the account belongs to.
+    if (user.role !== role) {
+      const page = { admin: "Admin sign in (on the home page)", teacher: "Teacher sign in", student: "Student sign in" }[user.role];
+      return json(res, 401, { error: `That is a ${user.role} account. Use ${page}.` });
+    }
     user.failures = 0;
     user.lockedUntil = 0;
+    for (const [key, session] of Object.entries(data.sessions)) if (session.expiresAt < Date.now()) delete data.sessions[key];
     const token = crypto.randomBytes(32).toString("base64url");
     data.sessions[crypto.createHash("sha256").update(token).digest("hex")] = { userId: user.id, expiresAt: Date.now() + SESSION_TTL };
     await writeData(data);
@@ -647,23 +655,32 @@ async function handle(req, res) {
   throw appError(404, "Page not found.");
 }
 
+// A server restart interrupts AI marking, so pick up any paper that was left waiting.
+async function resumeMarking() {
+  const data = await enqueue(readData);
+  for (const submission of data.submissions.filter((item) => item.marking === "pending")) await markSubmission(submission.id);
+}
+
 function createServer() {
   return http.createServer((req, res) => {
-    const run = () => handle(req, res).catch((error) => {
+    const fail = (error) => {
       if (res.headersSent) return res.destroy(error);
       const status = error.status || 500;
       if (status === 500 || !error.status) console.error(error);
       json(res, status, { error: status >= 500 && !error.status ? "Something went wrong. Please try again." : error.message });
-    });
+    };
+    const run = () => handle(req, res).catch(fail);
     // AI drafting saves nothing, so it must not hold up other people's sign-ins and submissions.
     if (req.method === "GET" || req.method === "HEAD" || req.url === "/api/teacher/ai-draft") return run();
-    enqueue(run);
+    // Receive the whole request first, so one slow phone does not hold up everyone else.
+    body(req).then((input) => { req.input = input; enqueue(run); }, fail);
   });
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   createServer().listen(port, () => console.log(`ExamMate is running at http://localhost:${port}`));
+  resumeMarking().catch((error) => console.error(error.message));
 }
 
 module.exports = { createServer, hashPassword, verifyPassword, validateQuestion };
