@@ -4,7 +4,7 @@ ExamMate is a server-backed exam app for Ghanaian basic schools. It has three se
 
 - **Administrator:** creates teacher and student accounts, assigns students to teachers, and shares passwords manually.
 - **Teacher:** sees only their assigned students and their own exams, submissions, and scores. Teachers create exams from topics and review AI-drafted questions and answer keys before publishing.
-- **Student:** sees only published exams set by their assigned teacher, submits each exam once, and sees their objective score.
+- **Student:** sees only published exams set by their assigned teacher, submits each exam once, and sees their full result once it is marked.
 
 There is no public registration and the app does not send emails. Account emails are made from names, and the administrator shares the generated sign-in details using the school's approved channel.
 
@@ -43,7 +43,7 @@ Sign in using the administrator credentials configured above. Create teacher acc
 
 ## AI questions
 
-When a teacher creates an exam from a topic, typed or pasted text, or a Word (.docx) or PDF file (up to 8 MB), ExamMate automatically asks the configured AI provider to draft questions and suggested answers. An uploaded file gives 30 objective and 20 written questions. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission. The AI suggests marks and feedback for written answers and advises the teacher what to do next; pupils see written marks only after the teacher approves them. AI output is a draft and must be checked before publishing.
+When a teacher creates an exam from a topic, typed or pasted text, or a Word (.docx) or PDF file (up to 8 MB), ExamMate automatically asks the configured AI provider to draft questions and suggested answers. An uploaded file gives 30 objective and 20 written questions. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission. The AI suggests marks and feedback for written answers and advises the teacher what to do next; As soon as both parts are marked, pupils see their total score, where they went wrong and the right answers. The teacher then reviews the marks and sends feedback. Unsaved entries are kept in the browser until they are saved. AI output is a draft and must be checked before publishing.
 
 ## Deploy to Railway
 
@@ -57,7 +57,7 @@ The first start creates the administrator account and data file. If the data fil
 ## Security and testing
 
 - Passwords use scrypt hashes. Student passwords are also saved readably in the data file so the administrator can see them, so protect that file and its backups. Sign-in locks for 15 minutes after five incorrect passwords. Session cookies are HTTP-only and same-site, and write requests verify the request origin.
-- Server endpoints check the user's role on every request. Teachers are limited to their own exams and currently assigned students; students are limited to their own submissions and their assigned teacher's published exams. Correct answers are never included in student responses.
+- Server endpoints check the user's role on every request. Teachers are limited to their own exams and currently assigned students; students are limited to their own submissions and their assigned teacher's published exams. Correct answers reach a student only after that student's own paper has been submitted and marked.
 - Student records contain only name, email, teacher assignment, password hash, and authentication state. Administrator and AI credentials belong in the host's secret settings, never in source control.
 
 Run the integration tests with:
