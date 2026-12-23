@@ -7,17 +7,24 @@ const FILE_WRITTEN = 20;
 const unexpected = () => Object.assign(new Error("The AI returned an unexpected format. Please try again."), { status: 502 });
 
 async function post(url, headers, body, noCredit) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120000),
-  });
+  let response;
+  // Free AI services are often briefly busy, so wait and try again before giving up.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 3000));
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (response.status !== 503) break;
+  }
   if (response.ok) return response.json();
   const failure = await response.json().catch(() => ({}));
   const message = failure.error?.details?.some((detail) => detail.reason === "API_KEY_INVALID") || response.status === 401
     ? "The AI key is not valid. Ask your administrator to replace it."
     : failure.error?.type === "insufficient_quota" ? noCredit
+    : response.status === 503 ? "The AI is busy right now. Wait a minute and try again."
     : response.status === 429 ? "The AI's usage limit is reached. Wait a minute and try again."
     : `AI provider returned ${response.status}.`;
   throw Object.assign(new Error(message), { status: 502 });
@@ -25,7 +32,7 @@ async function post(url, headers, body, noCredit) {
 
 // Google Gemini has a free tier, so it is used whenever its key is set.
 async function gemini(key, system, content) {
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const model = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
   const parts = content.map((part) => part.type === "file"
     ? { inlineData: { mimeType: "application/pdf", data: part.file.file_data.split(",")[1] } }
     : { text: part.text });
@@ -69,7 +76,7 @@ function usable(reply, validate) {
 // An uploaded file always gives a full paper. The model often miscounts, so ask again for what is missing.
 async function fullSet(source, validate, kind, wanted) {
   const found = new Map();
-  for (let attempt = 0; attempt < 3 && found.size < wanted; attempt += 1) {
+  for (let attempt = 0; attempt < 5 && found.size < wanted; attempt += 1) {
     const have = [...found.values()].map((question) => `- ${question.prompt}`).join("\n");
     const reply = await chat(
       `Draft age-appropriate Ghanaian basic-school exam questions from the source material. Write exactly ${wanted - found.size} ${kind} questions, all different, covering the whole material. ${SHAPE}`,
