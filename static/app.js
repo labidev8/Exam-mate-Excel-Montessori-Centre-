@@ -54,6 +54,23 @@
     return api("/api/teacher/ai-draft", { method: "POST", body: request });
   }
 
+  const themeLabel = () => document.documentElement.dataset.theme === "light" ? "Dark mode" : "White mode";
+
+  function setTheme(mode) {
+    document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem("theme", mode); } catch {}
+  }
+
+  try { if (localStorage.getItem("theme") === "light") setTheme("light"); } catch {}
+
+  // Switches colours in place, so nothing typed into a form is lost.
+  app.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-theme-toggle]");
+    if (!toggle) return;
+    setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    toggle.textContent = themeLabel();
+  });
+
   function shell(content) {
     const theme = user?.role === "admin" ? "admin-theme" : "student-theme";
     const dashboard = user?.role === "admin" ? "Administration" : user?.role === "teacher" ? "Teacher dashboard" : "My exams";
@@ -62,7 +79,7 @@
       : screen === "home"
         ? `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a><a href="#" data-screen="admin-login">Admin sign in</a>`
         : `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a>`;
-    app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><img class="brand-crest" src="static/logo-crest.png" alt="Excel Montessori Centre"> EMC Exam Mate</a><nav>${navigation}</nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">EMC Exam Mate <span>•</span> Made for Ghanaian classrooms</footer>`;
+    app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><img class="brand-crest" src="static/logo-crest.png" alt="Excel Montessori Centre"> EMC Exam Mate</a><nav>${navigation}<button class="nav-button theme-toggle" type="button" data-theme-toggle>${themeLabel()}</button></nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">EMC Exam Mate <span>•</span> Made for Ghanaian classrooms</footer>`;
     message = "";
     errorMessage = "";
   }
