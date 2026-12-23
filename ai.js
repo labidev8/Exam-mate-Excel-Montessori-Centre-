@@ -73,31 +73,35 @@ function usable(reply, validate) {
   });
 }
 
+const without = (source, prompts) => prompts.length ? [...source, { type: "text", text: `Do not repeat these questions. Write new and different ones:\n${prompts.map((prompt) => `- ${prompt}`).join("\n")}` }] : source;
+const isUsed = (used, question) => used.some((prompt) => prompt.toLowerCase() === question.prompt.toLowerCase());
+
 // An uploaded file always gives a full paper. The model often miscounts, so ask again for what is missing.
-async function fullSet(source, validate, kind, wanted) {
+async function fullSet(source, validate, kind, wanted, used) {
   const found = new Map();
   for (let attempt = 0; attempt < 5 && found.size < wanted; attempt += 1) {
-    const have = [...found.values()].map((question) => `- ${question.prompt}`).join("\n");
+    const have = [...used, ...[...found.values()].map((question) => question.prompt)];
     const reply = await chat(
       `Draft age-appropriate Ghanaian basic-school exam questions from the source material. Write exactly ${wanted - found.size} ${kind} questions, all different, covering the whole material. ${SHAPE}`,
-      have ? [...source, { type: "text", text: `Do not repeat these questions:\n${have}` }] : source,
+      without(source, have),
     );
     for (const question of usable(reply, validate)) {
-      if (question.kind === kind && found.size < wanted) found.set(question.prompt.toLowerCase(), question);
+      if (question.kind === kind && found.size < wanted && !isUsed(used, question)) found.set(question.prompt.toLowerCase(), question);
     }
   }
   return [...found.values()];
 }
 
-async function draftQuestions(source, fromFile, validate) {
+// `used` holds the questions the teacher already has on this topic, so asking again gives new ones.
+async function draftQuestions(source, fromFile, validate, used = []) {
   let questions;
   if (fromFile) {
     questions = (await Promise.all([
-      fullSet(source, validate, "objective", FILE_OBJECTIVES),
-      fullSet(source, validate, "written", FILE_WRITTEN),
+      fullSet(source, validate, "objective", FILE_OBJECTIVES, used),
+      fullSet(source, validate, "written", FILE_WRITTEN, used),
     ])).flat();
   } else {
-    questions = usable(await chat(`Draft age-appropriate Ghanaian basic-school exam questions. For a topic, write five questions. For source material that already contains questions, keep those questions (up to 40) and work out their answers; for notes or lessons, write up to ten questions from them. ${SHAPE}`, source), validate);
+    questions = usable(await chat(`Draft age-appropriate Ghanaian basic-school exam questions. For a topic, write five questions. For source material that already contains questions, keep those questions (up to 40) and work out their answers; for notes or lessons, write up to ten questions from them. ${SHAPE}`, without(source, used)), validate).filter((question) => !isUsed(used, question));
   }
   if (!questions.length) throw Object.assign(new Error("The AI returned questions in an unexpected format. Please try again."), { status: 502 });
   return questions;

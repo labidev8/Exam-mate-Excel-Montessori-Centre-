@@ -411,9 +411,16 @@ async function handle(req, res) {
 
   // Handled before the general body limit so only signed-in teachers can upload large files.
   if (method === "POST" && url.pathname === "/api/teacher/ai-draft") {
-    requireRole(await getUser(req, await readData()), "teacher");
+    const data = await readData();
+    const user = await getUser(req, data);
+    requireRole(user, "teacher");
     const upload = await body(req, MAX_UPLOAD_BODY);
-    const questions = await draftQuestions(draftSource(upload), Boolean(upload.file?.data), validateQuestion);
+    // Questions the teacher typed or pasted are kept as they are; otherwise don't repeat earlier ones.
+    const topic = String(upload.topic || "").trim().toLowerCase();
+    const used = String(upload.text || "").trim() ? [] : data.exams
+      .filter((exam) => exam.ownerId === user.id && (exam.id === upload.examId || exam.topic.toLowerCase() === topic))
+      .flatMap((exam) => exam.questions.map((question) => question.prompt)).slice(-200);
+    const questions = await draftQuestions(draftSource(upload), Boolean(upload.file?.data), validateQuestion, used);
     return json(res, 200, { questions });
   }
 

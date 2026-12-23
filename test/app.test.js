@@ -169,6 +169,19 @@ test("administration, teacher assignments, and student exam access are isolated 
   const bank = await request("/api/teacher/question-bank", { cookie: teacherCookie });
   assert.equal(bank.payload.questions[0].correct, "B");
 
+  // Asking again for the same topic tells the AI what was already asked and drops repeats.
+  process.env.OPENAI_API_KEY = "test-key";
+  global.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.openai.com/")) return realFetch(url, options);
+    assert.match(JSON.parse(options.body).messages[1].content[1].text, /Name one input device/);
+    const questions = ["Name one input device.", "Name one output device."].map((prompt) => ({ prompt, kind: "written", marks: 1 }));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ questions }) } }] });
+  };
+  const again = await request("/api/teacher/ai-draft", { method: "POST", cookie: teacherCookie, body: { topic: "parts of a computer" } });
+  assert.deepEqual(again.payload.questions.map((question) => question.prompt), ["Name one output device."]);
+  global.fetch = realFetch;
+  delete process.env.OPENAI_API_KEY;
+
   const teacherBCookie = await login(teacherB.email, teacherBResult.payload.temporaryPassword, "teacher");
   assert.deepEqual((await request("/api/teacher/dashboard", { cookie: teacherBCookie })).payload.students.map((student) => student.id), [pupilB.id]);
   assert.equal((await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherBCookie })).status, 403);
