@@ -203,7 +203,20 @@
     const exams = adminData.exams.filter((exam) => papers.some((item) => item.examId === exam.id) || (exam.ownerId === student.teacherId && exam.status === "published"));
     const cards = exams.map((exam) => {
       const paper = papers.find((item) => item.examId === exam.id);
-      const answers = paper ? `<details><summary>Answers</summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${index + 1}. ${escapeHtml(question.prompt)}</strong><p>${escapeHtml(paper.answers[question.id] || "No answer")}${question.kind === "objective" ? ` · Correct answer: ${question.correct}` : paper.written?.[question.id] ? ` · ${paper.written[question.id].marks}/${question.marks}${paper.reviewedAt ? "" : " (suggested by AI)"}` : ""}</p></div>`).join("")}</div></details>` : "";
+      const questions = exam.questions.map((question, index) => {
+        const given = paper?.answers[question.id];
+        const mark = paper?.written?.[question.id];
+        let detail;
+        if (question.kind === "objective") {
+          const options = letters.map((letter) => `${letter}. ${escapeHtml(question.options[letter])}${given === letter ? " <strong>(student’s answer)</strong>" : ""}${question.correct === letter ? " ✓" : ""}`).join("<br>");
+          const verdict = !paper ? "" : given === question.correct ? `Correct · ${question.marks}/${question.marks}` : `${given ? "Wrong" : "No answer"} · 0/${question.marks}`;
+          detail = `<p>${options}</p>${verdict ? `<p>${verdict}</p>` : ""}`;
+        } else {
+          detail = `${paper ? `<p class="pupil-answer">${escapeHtml(given || "No answer")}</p>` : ""}<p class="muted">Model answer: ${escapeHtml(question.answer || "none")}</p>${mark ? `<p>${mark.marks}/${question.marks}${paper.reviewedAt ? "" : " (suggested by AI)"}${mark.feedback ? ` · ${escapeHtml(mark.feedback)}` : ""}</p>` : ""}`;
+        }
+        return `<div><strong>${index + 1}. ${escapeHtml(question.prompt)}</strong>${detail}</div>`;
+      }).join("");
+      const answers = `<details><summary>${paper ? "Go through the answers" : "Go through the questions"}</summary><div class="response-list">${questions}</div></details>`;
       return `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(exam.title)}</strong><small>${escapeHtml(exam.subject)}</small></div><span class="score-pill">${paper ? scoreLabel(paper, exam) : "Not taken"}</span>${paper ? `<time>${new Date(paper.submittedAt).toLocaleString()}</time>` : ""}</div>${answers}</article>`;
     }).join("") || `<div class="empty-state"><h3>No exams yet</h3><p>Exams published by their teacher will show here.</p></div>`;
     shell(`${adminHeading("STUDENT PAGE", student.name, `${escapeHtml(student.email)} · Teacher: ${escapeHtml(student.teacherName)}`)}${cards}`);
