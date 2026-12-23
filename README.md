@@ -25,6 +25,8 @@ Requires Node.js 20 or newer. No package installation is needed.
    ```sh
    export OPENAI_API_KEY="your-openai-api-key"
    export OPENAI_MODEL="gpt-4o-mini"
+   # Or use Google Gemini, which has a free tier. It is preferred when set.
+   export GEMINI_API_KEY="your-gemini-api-key"
    ```
 
 4. Start ExamMate and open <http://localhost:3000>:
@@ -46,7 +48,7 @@ When a teacher creates an exam from a topic, typed or pasted text, or a Word (.d
 ## Deploy to Railway
 
 1. In Railway, create a project and deploy this GitHub repository as a service. The included `railway.json` configures the Node.js build, `npm start`, and a health check.
-2. In the service's Variables settings, add `ADMIN_EMAIL` and a private `ADMIN_PASSWORD` of at least 8 characters. Optionally add `OPENAI_API_KEY` and `OPENAI_MODEL`.
+2. In the service's Variables settings, add `ADMIN_EMAIL` and a private `ADMIN_PASSWORD` of at least 8 characters. Optionally add `GEMINI_API_KEY` (free key from Google AI Studio) or `OPENAI_API_KEY`.
 3. Add a Railway volume to the service and mount it at `/data`. Set `EXAMMATE_DATA_FILE` to `/data/exammate.json` in the service variables. This keeps accounts and exam data across deploys and restarts.
 4. Generate a public domain in the service's Networking settings and open it to sign in with the admin email and password configured in step 2.
 
