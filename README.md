@@ -45,6 +45,12 @@ For production, use a production WSGI server, HTTPS, a strong persistent `SECRET
 
 If SMTP is unavailable, approvals still take effect and the teacher dashboard reports the email failure. Password reset still changes the password and shows the temporary password to the teacher if email delivery fails. AI question drafting remains disabled unless `OPENAI_API_KEY` is configured.
 
+## Deploy to Render
+
+GitHub Pages cannot run this Flask application; the Jekyll workflow has been removed. To deploy the working app, create a Render Blueprint from this repository using `render.yaml`. Render will ask you to set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`; choose a strong, unique teacher password. The Blueprint generates `SECRET_KEY` and configures a persistent disk for the SQLite database. The persistent disk requires a paid Render web service.
+
+After deployment, use the app URL provided by Render. Add the `SMTP_*` environment variables in Render if you want approval and password-reset emails.
+
 ## Tests
 
 ```bash
