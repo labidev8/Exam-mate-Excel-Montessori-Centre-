@@ -43,14 +43,14 @@ Sign in using the administrator credentials configured above. Create teacher acc
 
 When a teacher creates an exam with a topic, ExamMate automatically asks the configured AI provider to draft questions and suggested answers. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission; written answers are available for teacher review. AI output is a draft and must be checked before publishing.
 
-## Put it online
+## Deploy to Railway
 
-1. Create a Node.js web service from this repository on a host that supports Node 20+ and persistent storage; use `npm start` as its start command.
-2. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and (if used) `OPENAI_API_KEY` in the host's secret/environment settings.
-3. Set `NODE_ENV=production`, enable HTTPS, and attach a persistent disk for `data/exammate.json` (or set `EXAMMATE_DATA_FILE` to a file on that disk).
-4. Point your domain at the service and open it to sign in as the administrator.
+1. In Railway, create a project and deploy this GitHub repository as a service. The included `railway.json` configures the Node.js build, `npm start`, and a health check.
+2. In the service's Variables settings, add `ADMIN_EMAIL` and a private `ADMIN_PASSWORD` of at least 8 characters. Optionally add `OPENAI_API_KEY` and `OPENAI_MODEL`.
+3. Add a Railway volume to the service and mount it at `/data`. Set `EXAMMATE_DATA_FILE` to `/data/exammate.json` in the service variables. This keeps accounts and exam data across deploys and restarts.
+4. Generate a public domain in the service's Networking settings and open it to sign in with the admin email and password configured in step 2.
 
-Use a single app instance with this JSON-file store. For multi-instance or high-availability hosting, migrate to a transactional database before scaling. Do not deploy this server as a static GitHub Pages site.
+The first start creates the administrator account and data file. If the data file already exists on the volume, its existing administrator credentials remain in effect; changing `ADMIN_EMAIL` or `ADMIN_PASSWORD` does not reset them. Use a single app instance with this JSON-file store. For multi-instance or high-availability hosting, migrate to a transactional database before scaling. GitHub Pages cannot host the Node.js login API.
 
 ## Security and testing
 
