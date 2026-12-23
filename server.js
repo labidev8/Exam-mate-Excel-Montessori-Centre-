@@ -12,6 +12,7 @@ const LOCK_TIME = 15 * 60 * 1000;
 const MAX_BODY = 1024 * 1024;
 const COOKIE = "exammate_session";
 const letters = ["A", "B", "C", "D"];
+const EMAIL_DOMAIN = "excelmontessori.edu";
 let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
@@ -171,6 +172,21 @@ function validateQuestion(input) {
   return question;
 }
 
+function schoolEmail(data, name) {
+  const local = name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
+  if (!local) throw appError(400, "Enter a name using letters or numbers.");
+  let email = `${local}@${EMAIL_DOMAIN}`;
+  for (let number = 2; data.users.some((user) => user.email === email); number += 1) email = `${local}${number}@${EMAIL_DOMAIN}`;
+  return email;
+}
+
+function chosenPassword(value) {
+  const password = String(value || "");
+  if (!password) return temporaryPassword();
+  if (password.length < 8 || password.length > 128) throw appError(400, "Use a password of 8 to 128 characters.");
+  return password;
+}
+
 function teacherStudents(data, teacherId) {
   return data.users.filter((user) => user.role === "student" && user.teacherId === teacherId);
 }
@@ -252,12 +268,12 @@ function teacherDashboard(data, teacher) {
 
 function createAccount(data, role, input, teacherId = null) {
   const name = requiredText(input.name, "Full name", 100);
-  const email = validateEmail(input.email);
+  const email = input.email ? validateEmail(input.email) : schoolEmail(data, name);
   if (data.users.some((user) => user.email === email)) throw appError(409, "An account already uses that email.");
   if (role === "student" && teacherId && !data.users.some((user) => user.id === teacherId && user.role === "teacher")) {
     throw appError(400, "Choose an existing teacher or leave the student unassigned.");
   }
-  const password = temporaryPassword();
+  const password = chosenPassword(input.password);
   const user = {
     id: id(),
     name,
@@ -406,12 +422,12 @@ async function handle(req, res) {
   if (method === "POST" && url.pathname === "/api/admin/teachers") {
     const created = await createAccount(data, "teacher", input);
     await writeData(data);
-    return json(res, 201, { ...created, message: "Teacher account created. Share the email and temporary password through your school." });
+    return json(res, 201, { ...created, message: "Teacher account created. Share the email and password through your school." });
   }
   if (method === "POST" && url.pathname === "/api/admin/students") {
     const created = await createAccount(data, "student", input, input.teacherId || null);
     await writeData(data);
-    return json(res, 201, { ...created, message: "Student account created. Share the email and temporary password through your school." });
+    return json(res, 201, { ...created, message: "Student account created. Share the email and password through your school." });
   }
   const assignmentMatch = url.pathname.match(/^\/api\/admin\/students\/([a-f0-9]+)\/assignment$/);
   if (method === "PATCH" && assignmentMatch) {
@@ -427,12 +443,12 @@ async function handle(req, res) {
   if (method === "POST" && resetMatch) {
     const target = data.users.find((item) => item.id === resetMatch[1] && item.role !== "admin");
     if (!target) throw appError(404, "Account not found.");
-    const password = temporaryPassword();
+    const password = chosenPassword(input.password);
     target.passwordHash = await hashPassword(password);
     target.failures = 0;
     target.lockedUntil = 0;
     await writeData(data);
-    return json(res, 200, { temporaryPassword: password, message: `Temporary password generated for ${target.name}. Share it manually.` });
+    return json(res, 200, { temporaryPassword: password, message: `Password changed for ${target.name}. Share it manually.` });
   }
   const removeMatch = url.pathname.match(/^\/api\/admin\/users\/([a-f0-9]+)$/);
   if (method === "DELETE" && removeMatch) {

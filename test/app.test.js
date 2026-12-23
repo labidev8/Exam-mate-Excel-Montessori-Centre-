@@ -89,6 +89,14 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal((await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Wrong teacher", email: "bad@example.test", teacherId: "not-a-teacher" } })).status, 400);
   assert.equal((await request(`/api/admin/students/${pupilA.id}/assignment`, { method: "PATCH", cookie: adminCookie, body: { teacherId: teacherB.id }, origin: "https://malicious.example" })).status, 403);
 
+  const named = await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Ebenezer Bremang", password: "chosen-pass-1" } });
+  assert.equal(named.payload.user.email, "ebenezerbremang@excelmontessori.edu");
+  await login(named.payload.user.email, "chosen-pass-1", "student");
+  const namesake = await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Ebenezer Bremang" } });
+  assert.equal(namesake.payload.user.email, "ebenezerbremang2@excelmontessori.edu");
+  assert.equal((await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Short Pass", password: "abc" } })).status, 400);
+  for (const extra of [named, namesake]) await request(`/api/admin/users/${extra.payload.user.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } });
+
   const teacherCookie = await login(teacherA.email, teacherAResult.payload.temporaryPassword, "teacher");
   assert.equal((await request("/api/admin/dashboard", { cookie: teacherCookie })).status, 403);
   assert.equal((await request("/api/student/dashboard", { cookie: teacherCookie })).status, 403);

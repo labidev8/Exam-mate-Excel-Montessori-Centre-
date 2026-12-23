@@ -2,11 +2,11 @@
 
 ExamMate is a server-backed exam app for Ghanaian basic schools. It has three separate roles:
 
-- **Administrator:** creates teacher and student accounts, assigns students to teachers, and shares temporary passwords manually.
+- **Administrator:** creates teacher and student accounts, assigns students to teachers, and shares passwords manually.
 - **Teacher:** sees only their assigned students and their own exams, submissions, and scores. Teachers create exams from topics and review AI-drafted questions and answer keys before publishing.
 - **Student:** sees only published exams set by their assigned teacher, submits each exam once, and sees their objective score.
 
-There is no public registration and the app does not send emails. The administrator enters the email address for each account and shares the generated sign-in details using the school's approved channel.
+There is no public registration and the app does not send emails. Account emails are made from names, and the administrator shares the generated sign-in details using the school's approved channel.
 
 ## Run locally
 
@@ -37,7 +37,7 @@ The first run creates `data/exammate.json` with restricted file permissions. Kee
 
 ## Create accounts and classes
 
-Sign in using the administrator credentials configured above. Create teacher accounts, then create student accounts and select each student's teacher. ExamMate generates a temporary password and shows it to the administrator once; share the email/login and password privately. Students may use their own or a parent's email address. The teacher dashboard never shows unassigned students or students assigned to another teacher.
+Sign in using the administrator credentials configured above. Create teacher accounts, then create student accounts and select each student's teacher. Each account's email is the person's name in small letters at `excelmontessori.edu`. The administrator chooses a password (or leaves it blank to generate one); it is shown once and stays the same until the administrator changes it. The teacher dashboard never shows unassigned students or students assigned to another teacher.
 
 ## AI questions
 
