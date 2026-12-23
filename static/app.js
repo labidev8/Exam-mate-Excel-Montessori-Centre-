@@ -34,7 +34,7 @@
 
   const banner = `<img class="logo-banner" src="static/logo-banner.jpg" width="1244" height="450" alt="Excel Montessori Centre. EMC Exam Mate, your ultimate study partner">`;
 
-  const sourceFields = `<label>Type or paste questions or notes <span class="optional">(optional)</span><textarea name="text" rows="6" maxlength="60000"></textarea></label><label>Or upload a Word or PDF file <span class="optional">(optional, up to 8 MB)</span><input name="file" type="file" accept=".docx,.pdf"></label>`;
+  const sourceFields = `<label>Type or paste questions or notes <span class="optional">(optional)</span><textarea name="text" rows="6" maxlength="60000"></textarea></label><label>Or upload a PDF or Word file to get 30 objective and 20 written questions <span class="optional">(up to 8 MB)</span><input name="file" type="file" accept=".docx,.pdf"></label>`;
 
   async function draftRequest(values) {
     const file = values.file;
@@ -49,9 +49,53 @@
       });
       request.file = { name: file.name, data };
     }
-    message = "Generating questions. This can take a minute or two.";
+    message = file?.size ? "Writing 30 objective and 20 written questions. This can take a few minutes, so keep this page open." : "Generating questions. This can take a minute or two.";
     await render();
     return api("/api/teacher/ai-draft", { method: "POST", body: request });
+  }
+
+  const summarise = (questions) => {
+    const objective = questions.filter((question) => question.kind === "objective").length;
+    return `${objective} objective and ${questions.length - objective} written questions`;
+  };
+
+  // Where a paper stands: the AI marks first, then the teacher approves.
+  const paperState = (submission, exam) => {
+    if (!exam.questions.some((question) => question.kind === "written")) return "done";
+    if (submission.reviewedAt) return "done";
+    return submission.marking === "pending" ? "marking" : submission.marking === "ready" ? "review" : "unmarked";
+  };
+
+  function paperScore(submission, exam) {
+    const written = exam.questions.filter((question) => question.kind === "written");
+    const got = written.reduce((sum, question) => sum + (submission.written?.[question.id]?.marks || 0), 0);
+    const max = written.reduce((sum, question) => sum + question.marks, 0);
+    return { got, max, score: submission.score + got, total: submission.total + max };
+  }
+
+  function scoreLabel(submission, exam) {
+    const state = paperState(submission, exam);
+    if (state === "marking") return "AI is marking…";
+    if (state === "unmarked") return "Needs marking";
+    const { score, total } = paperScore(submission, exam);
+    return `${score}/${total}${state === "review" ? " · to review" : ""}`;
+  }
+
+  // The teacher's to-do list, most urgent first.
+  function nextSteps() {
+    const steps = [];
+    const step = (text, action, id, label) => steps.push(`<li><span>${text}</span><button class="button small primary" data-action="${action}" data-id="${id}">${label}</button></li>`);
+    for (const exam of teacherData.exams) {
+      const papers = teacherData.submissions.filter((item) => item.examId === exam.id);
+      const count = (state) => papers.filter((item) => paperState(item, exam) === state).length;
+      const toReview = count("review") + count("unmarked");
+      const name = escapeHtml(exam.title);
+      if (toReview) step(`Check the marks for ${toReview} paper${toReview === 1 ? "" : "s"} in <strong>${name}</strong>, change any you disagree with, then approve.`, "scores", exam.id, "Review");
+      else if (count("marking")) step(`The AI is marking <strong>${name}</strong>. This page updates when it is ready.`, "scores", exam.id, "Look");
+      if (exam.status === "draft") step(exam.questions.length ? `Read through the questions and answers in <strong>${name}</strong>, then publish it to your students.` : `Add questions to <strong>${name}</strong> by uploading a PDF.`, "edit-exam", exam.id, exam.questions.length ? "Check questions" : "Upload PDF");
+    }
+    if (!teacherData.exams.length) step("Create your first exam by uploading a PDF of your lesson.", "new-exam", "", "New exam");
+    return `<section class="section-block dashboard-panel next-steps"><div class="section-title"><h2>What to do next</h2></div>${steps.length ? `<ol>${steps.join("")}</ol>` : `<p class="muted">Nothing is waiting for you.</p>`}</section>`;
   }
 
   const themeLabel = () => document.documentElement.dataset.theme === "light" ? "Dark mode" : "White mode";
@@ -117,21 +161,31 @@
     const students = teacherData.students.length ? teacherData.students.map((student) => `<div class="student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div></div>`).join("") : `<p class="muted">The administrator has not assigned students to you yet.</p>`;
     const scores = teacherData.submissions.length ? teacherData.submissions.map((submission) => {
       const exam = teacherData.exams.find((item) => item.id === submission.examId);
-      return exam ? `<div class="score-row"><button class="link-button" data-action="scores" data-id="${exam.id}"><strong>${escapeHtml(submission.student.name)}</strong>, ${escapeHtml(exam.title)}</button><span>${submission.score}/${submission.total}</span></div>` : "";
+      return exam ? `<div class="score-row"><button class="link-button" data-action="scores" data-id="${exam.id}"><strong>${escapeHtml(submission.student.name)}</strong>, ${escapeHtml(exam.title)}</button><span>${scoreLabel(submission, exam)}</span></div>` : "";
     }).join("") : `<p class="muted">No results from your assigned students yet.</p>`;
-    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER SPACE</span><h1>Hello, ${escapeHtml(teacherData.user.name.split(" ")[0])}</h1><p>Only students assigned to you are shown here.</p></div><button class="button primary" data-action="new-exam">＋ New exam</button></div><div class="admin-dashboard-grid"><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students</h2><span class="count-pill">${teacherData.students.length}</span></div>${students}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>My exams</h2></div>${cards}</section></div><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students’ scores</h2></div>${scores}</section></div></div>`);
+    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER SPACE</span><h1>Hello, ${escapeHtml(teacherData.user.name.split(" ")[0])}</h1><p>Only students assigned to you are shown here.</p></div><button class="button primary" data-action="new-exam">＋ New exam</button></div>${nextSteps()}<div class="admin-dashboard-grid"><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students</h2><span class="count-pill">${teacherData.students.length}</span></div>${students}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>My exams</h2></div>${cards}</section></div><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students’ scores</h2></div>${scores}</section></div></div>`);
+  }
+
+  function studentScore(result) {
+    const box = (label, value) => `<div class="score-box"><span>${label}</span><strong>${value}</strong></div>`;
+    const objective = box("Objective score", `${result.score} / ${result.total}`);
+    if (!result.hasWritten) return objective;
+    if (!result.reviewed) return `${objective}<p class="muted">Your teacher is checking your written answers.</p>`;
+    const got = result.written.reduce((sum, item) => sum + (item.marks || 0), 0);
+    const max = result.written.reduce((sum, item) => sum + item.max, 0);
+    return `${objective}${box("Written score", `${got} / ${max}`)}${box("Total", `${result.score + got} / ${result.total + max}`)}${result.comment ? `<p><strong>Teacher:</strong> ${escapeHtml(result.comment)}</p>` : ""}<details><summary>Feedback on written answers</summary><div class="response-list">${result.written.map((item) => `<div><strong>${escapeHtml(item.prompt)} (${item.marks}/${item.max})</strong><p>${escapeHtml(item.feedback)}</p></div>`).join("")}</div></details>`;
   }
 
   function student() {
     const cards = studentData.exams.length ? `<div class="exam-grid">${studentData.exams.map((exam) => {
       const submission = studentData.submissions.find((item) => item.examId === exam.id);
-      return `<article class="exam-card student-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="question-type">${exam.questions.length} questions</span></div><h3>${escapeHtml(exam.title)}</h3>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}${submission ? `<div class="score-box"><span>Objective score</span><strong>${submission.score} / ${submission.total}</strong></div><span class="status submitted">Submitted</span>` : `<button class="button primary" data-action="take-exam" data-id="${exam.id}">Start exam →</button>`}</article>`;
+      return `<article class="exam-card student-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="question-type">${exam.questions.length} questions</span></div><h3>${escapeHtml(exam.title)}</h3>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}${submission ? `${studentScore(submission)}<span class="status submitted">Submitted</span>` : `<button class="button primary" data-action="take-exam" data-id="${exam.id}">Start exam →</button>`}</article>`;
     }).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>Nothing to take yet</h3><p>Your teacher’s published exams will show up here.</p></div>`;
     shell(`<div class="dashboard-head"><div><span class="eyebrow">STUDENT SPACE</span><h1>Hello, ${escapeHtml(studentData.user.name.split(" ")[0])}!</h1><p>Choose an exam and give it your best.</p></div><div class="welcome-badge">✦ <span>You’ve got this!</span></div></div><section class="section-block"><div class="section-title"><h2>Your exams</h2></div>${cards}</section>`);
   }
 
   function questionEditor(question, index) {
-    return `<details class="question-admin"><summary><span class="q-number">${index + 1}</span><span>${escapeHtml(question.prompt)}</span><span class="question-type">${question.kind} · ${question.marks} mark${question.marks === 1 ? "" : "s"}</span></summary><form class="question-form" data-form="edit-question" data-id="${question.id}"><label>Question<textarea name="prompt" rows="2" required>${escapeHtml(question.prompt)}</textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective" ${question.kind === "objective" ? "selected" : ""}>Objective</option><option value="written" ${question.kind === "written" ? "selected" : ""}>Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="${question.marks}" required></label></div><div class="options-edit">${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" value="${escapeHtml(question.options?.[letter] || "")}" ${question.kind === "objective" ? "required" : "disabled"}></label>`).join("")}<label>Correct answer<select name="correct" ${question.kind === "objective" ? "required" : "disabled"}>${letters.map((letter) => `<option value="${letter}" ${question.correct === letter ? "selected" : ""}>${letter}</option>`).join("")}</select></label></div><div class="row-actions"><button class="button small primary" type="submit">Save question</button><button class="text-button danger-text" type="button" data-action="delete-question" data-id="${question.id}">Delete question</button></div></form></details>`;
+    return `<details class="question-admin"><summary><span class="q-number">${index + 1}</span><span>${escapeHtml(question.prompt)}</span><span class="question-type">${question.kind} · ${question.marks} mark${question.marks === 1 ? "" : "s"}</span></summary><form class="question-form" data-form="edit-question" data-id="${question.id}"><label>Question<textarea name="prompt" rows="2" required>${escapeHtml(question.prompt)}</textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective" ${question.kind === "objective" ? "selected" : ""}>Objective</option><option value="written" ${question.kind === "written" ? "selected" : ""}>Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="${question.marks}" required></label></div><label class="model-answer" ${question.kind === "written" ? "" : "hidden"}>Model answer (the AI marks against this)<textarea name="answer" rows="3" maxlength="2000">${escapeHtml(question.answer || "")}</textarea></label><div class="options-edit" ${question.kind === "written" ? "hidden" : ""}>${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" value="${escapeHtml(question.options?.[letter] || "")}" ${question.kind === "objective" ? "required" : "disabled"}></label>`).join("")}<label>Correct answer<select name="correct" ${question.kind === "objective" ? "required" : "disabled"}>${letters.map((letter) => `<option value="${letter}" ${question.correct === letter ? "selected" : ""}>${letter}</option>`).join("")}</select></label></div><div class="row-actions"><button class="button small primary" type="submit">Save question</button><button class="text-button danger-text" type="button" data-action="delete-question" data-id="${question.id}">Delete question</button></div></form></details>`;
   }
 
   function renderEditor() {
@@ -142,7 +196,7 @@
       shell(`${heading}<p class="notice">Published exams are read-only to preserve student attempts and scores.</p><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button quiet" data-action="word" data-id="${exam.id}">Export Word exam and marking scheme</button>`);
       return;
     }
-    const formFields = `<label>Question<textarea name="prompt" rows="3" required></textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective">Objective</option><option value="written">Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="1" required></label></div><div class="options-add">${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" required></label>`).join("")}<label>Correct answer<select name="correct" required><option value="">Choose one</option>${letters.map((letter) => `<option value="${letter}">${letter}</option>`).join("")}</select></label></div>`;
+    const formFields = `<label>Question<textarea name="prompt" rows="3" required></textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective">Objective</option><option value="written">Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="1" required></label></div><label class="model-answer" hidden>Model answer (the AI marks against this)<textarea name="answer" rows="3" maxlength="2000"></textarea></label><div class="options-add">${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" required></label>`).join("")}<label>Correct answer<select name="correct" required><option value="">Choose one</option>${letters.map((letter) => `<option value="${letter}">${letter}</option>`).join("")}</select></label></div>`;
     shell(`${heading}<form class="panel compact-form" data-form="exam-details"><h2>Exam details</h2><div class="two-col"><label>Title<input name="title" value="${escapeHtml(exam.title)}" maxlength="160" required></label><label>Subject<input name="subject" value="${escapeHtml(exam.subject)}" maxlength="100" required></label></div><div class="two-col"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><label>Instructions<input name="instructions" value="${escapeHtml(exam.instructions)}"></label></div><button class="button small quiet" type="submit">Save details</button></form><section class="section-block"><div class="section-title"><h2>Questions <span class="count-pill">${exam.questions.length}</span></h2></div><div class="question-list">${exam.questions.map(questionEditor).join("") || `<p class="muted">AI questions will appear here. Review and correct them before publishing.</p>`}</div></section><div class="editor-columns"><section class="panel form-panel"><h2>Add a question</h2><form data-form="add-question">${formFields}<button class="button primary" type="submit">Add question</button></form><h2 class="ai-heading">Generate more questions</h2><form data-form="ai-draft"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label>${sourceFields}<button class="button quiet" type="submit">Generate questions</button></form><p class="form-note">AI drafts include suggested answers. Check every question and correct answer before publishing.</p></section><section class="panel form-panel"><h2>My question bank</h2><p class="muted">Reuse a question from one of your published exams.</p>${bank.map((question) => `<div class="bank-row"><p>${escapeHtml(question.prompt)}<small>${escapeHtml(question.sourceTitle)}</small></p><button class="button small quiet" data-action="copy-question" data-id="${question.id}">Copy</button></div>`).join("") || `<p class="muted">Publish an exam first to build your question bank.</p>`}</section></div><div class="publish-bar"><div><strong>Ready for your students?</strong><small>Check every AI suggestion before publishing.</small></div><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button primary" data-action="publish" data-id="${exam.id}">Approve & publish</button></div>`);
   }
 
@@ -157,10 +211,48 @@
     shell(`<a class="back-link" href="#" data-action="${preview ? "dashboard" : "student-dashboard"}">← ${preview ? "Teacher dashboard" : "My exams"}</a><div class="page-heading"><span class="eyebrow">${escapeHtml(exam.subject)}${preview ? " · PREVIEW" : ""}</span><h1>${escapeHtml(exam.title)}</h1>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}</div>${preview ? `${questions}<p class="notice">This is a preview. Answers are not saved.</p>` : `<form class="exam-form" data-form="take-exam">${questions}<button class="button primary submit-exam" type="submit">Submit exam</button></form>`}`);
   }
 
+  function reviewCard(submission, exam) {
+    const state = paperState(submission, exam);
+    const written = exam.questions.filter((question) => question.kind === "written");
+    const objective = exam.questions.filter((question) => question.kind === "objective");
+    const answers = written.map((question, index) => {
+      const mark = submission.written?.[question.id];
+      return `<fieldset class="review-answer"><legend>Written ${index + 1}</legend><strong>${escapeHtml(question.prompt)}</strong><p class="pupil-answer">${escapeHtml(submission.answers[question.id] || "No answer provided.")}</p>${question.answer ? `<p class="muted">Model answer: ${escapeHtml(question.answer)}</p>` : ""}<div class="review-fields"><label>Mark (out of ${question.marks})<input name="mark_${question.id}" type="number" min="0" max="${question.marks}" step="1" value="${mark ? mark.marks : ""}" required></label><label>Feedback to pupil<input name="feedback_${question.id}" maxlength="1000" value="${escapeHtml(mark?.feedback || "")}"></label></div></fieldset>`;
+    }).join("");
+    const review = !written.length ? "" : state === "marking" ? `<p class="notice">The AI is marking this paper.</p>` : `${state === "unmarked" ? `<p class="notice">The AI has not marked this paper. Ask it to, or type the marks yourself.</p>` : ""}${submission.advice ? `<div class="advice"><strong>What to do next with ${escapeHtml(submission.student.name.split(" ")[0])}</strong><p>${escapeHtml(submission.advice)}</p></div>` : ""}<details ${state === "done" ? "" : "open"}><summary>Written answers and marks</summary><form data-form="review" data-id="${submission.id}">${answers}<label class="review-comment">Comment for the pupil <span class="optional">(optional)</span><input name="comment" maxlength="1000" value="${escapeHtml(submission.comment || "")}"></label><div class="row-actions"><button class="button primary" type="submit">${state === "done" ? "Save changes" : "Approve marks"}</button>${state === "done" ? "" : `<button class="button quiet" type="button" data-action="ai-mark" data-id="${submission.id}">Mark again with AI</button>`}</div></form></details>`;
+    const choices = objective.length ? `<details><summary>Objective answers (marked automatically)</summary><div class="response-list">${objective.map((question) => `<div><strong>${escapeHtml(question.prompt)}</strong><p>Answered ${escapeHtml(submission.answers[question.id] || "nothing")} · Correct ${question.correct}</p></div>`).join("")}</div></details>` : "";
+    return `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(submission.student.name)}</strong><small>${escapeHtml(submission.student.email)}</small></div><span class="score-pill">${scoreLabel(submission, exam)}</span><time>${new Date(submission.submittedAt).toLocaleString()}</time></div>${review}${choices}</article>`;
+  }
+
   function renderScores() {
     const exam = scoreData.exam;
-    const rows = scoreData.submissions.length ? scoreData.submissions.map((submission) => `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(submission.student.name)}</strong><small>${escapeHtml(submission.student.email)}</small></div><span class="score-pill">${submission.score} / ${submission.total}</span><time>${new Date(submission.submittedAt).toLocaleString()}</time></div><details><summary>View written answers and responses</summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${escapeHtml(question.prompt)} ${question.kind === "written" ? `<span class="question-type">Written · ${question.marks} marks</span>` : ""}</strong><p>${escapeHtml(submission.answers[question.id] || "No answer provided.")}${question.kind === "objective" ? ` · Answer: ${escapeHtml(submission.answers[question.id] || "—")}` : ""}</p></div>`).join("")}</div></details></article>`).join("") : `<div class="empty-state"><span>✓</span><h3>No submissions yet</h3><p>Scores will appear when your students finish this exam.</p></div>`;
-    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="dashboard-head"><div><span class="eyebrow">RESULTS</span><h1>${escapeHtml(exam.title)}</h1><p>Scores and responses from students assigned to you.</p></div><button class="button primary" data-action="download-scores" data-id="${exam.id}">Download scores CSV ↓</button></div>${rows}`);
+    const rows = scoreData.submissions.length ? scoreData.submissions.map((submission) => reviewCard(submission, exam)).join("") : `<div class="empty-state"><span>✓</span><h3>No submissions yet</h3><p>Scores will appear when your students finish this exam.</p></div>`;
+    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="dashboard-head"><div><span class="eyebrow">RESULTS</span><h1>${escapeHtml(exam.title)}</h1><p>Read the AI's marks, change any you disagree with, then approve. Pupils see written marks only after you approve.</p></div><button class="button primary" data-action="download-scores" data-id="${exam.id}">Download scores CSV ↓</button></div>${rows}`);
+  }
+
+  // Keeps checking while the AI marks, without wiping anything the teacher has typed.
+  let poll = null;
+  function watchMarking() {
+    clearTimeout(poll);
+    if (user?.role !== "teacher") return;
+    const waiting = screen === "scores" ? scoreData.submissions.some((item) => item.marking === "pending")
+      : screen === "teacher" && teacherData.submissions.some((item) => item.marking === "pending");
+    if (!waiting) return;
+    const watched = screen;
+    poll = setTimeout(async () => {
+      try {
+        if (watched === "scores") {
+          const fresh = await api(`/api/teacher/exams/${scoreData.exam.id}/scores`);
+          const finished = scoreData.submissions.some((item) => item.marking === "pending" && fresh.submissions.find((next) => next.id === item.id)?.marking !== "pending");
+          if (screen !== watched) return;
+          if (finished && !document.activeElement?.matches("input, textarea")) { scoreData = fresh; await render(); return; }
+        } else {
+          await refresh();
+          if (screen === watched) { await render(); return; }
+        }
+      } catch {}
+      watchMarking();
+    }, 4000);
   }
 
   function examForm(exam) {
@@ -178,17 +270,21 @@
   }
 
   function exportWord(exam) {
-    const scheme = `<h1>Marking scheme</h1>${exam.questions.map((question, index) => `<p>${index + 1}. ${escapeHtml(question.kind === "objective" ? question.correct : "Written answer — teacher review")} (${question.marks} marks)</p>`).join("")}`;
+    const scheme = `<h1>Marking scheme</h1>${exam.questions.map((question, index) => `<p>${index + 1}. ${escapeHtml(question.kind === "objective" ? question.correct : question.answer || "Written answer — teacher review")} (${question.marks} marks)</p>`).join("")}`;
     const doc = (content) => `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(exam.title)}</title></head><body>${content}</body></html>`;
     const name = exam.title.replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
     download(`${name}-exam-and-marking-scheme.doc`, doc(`${examForm(exam)}${scheme}`), "application/msword;charset=utf-8");
   }
 
   function csvDownload(submissions, exams, name) {
-    const cells = [["Student name", "Email", "Exam", "Objective score", "Objective marks", "Submitted"]];
+    const cells = [["Student name", "Email", "Exam", "Objective score", "Objective marks", "Written score", "Written marks", "Total", "Out of", "Status", "Submitted"]];
     for (const entry of submissions) {
       const exam = exams.find((item) => item.id === entry.examId);
-      if (exam) cells.push([entry.student.name, entry.student.email, exam.title, entry.score, entry.total, entry.submittedAt]);
+      if (exam) cells.push([entry.student.name, entry.student.email, exam.title, entry.score, entry.total, ...(() => {
+        const state = paperState(entry, exam);
+        const paper = paperScore(entry, exam);
+        return state === "done" ? [paper.got, paper.max, paper.score, paper.total, "Approved"] : ["", paper.max, "", paper.total, "Waiting for teacher review"];
+      })(), entry.submittedAt]);
     }
     const cell = (value) => {
       const text = String(value ?? "");
@@ -211,6 +307,7 @@
         else if (screen === "scores") renderScores();
         else if (screen === "preview") renderTake(true);
         else teacher();
+        watchMarking();
         return;
       }
       if (user?.role === "student") {
@@ -238,6 +335,8 @@
     if (event.target.name !== "kind") return;
     const form = event.target.closest("form");
     const written = event.target.value === "written";
+    form.querySelector(".model-answer").hidden = !written;
+    form.querySelector(".options-edit, .options-add").hidden = written;
     form.querySelectorAll(".options-edit input, .options-edit select, .options-add input, .options-add select").forEach((field) => {
       field.disabled = written;
       field.required = !written;
@@ -271,6 +370,10 @@
         scoreData = await api(`/api/teacher/exams/${targetId}/scores`);
         screen = "scores";
       } else if (action === "preview") { activeExamId = targetId; screen = "preview"; }
+      else if (action === "ai-mark") {
+        await api(`/api/teacher/submissions/${targetId}/mark`, { method: "POST", body: {} });
+        scoreData = await api(`/api/teacher/exams/${scoreData.exam.id}/scores`);
+      }
       else if (action === "take-exam") { activeExamId = targetId; screen = "take"; }
       else if (action === "reset-password") {
         const password = window.prompt("New password (at least 8 characters). Leave blank to generate one.");
@@ -347,7 +450,7 @@
           try {
             const generated = await draftRequest(values);
             for (const question of generated.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
-            message = `${generated.questions.length} questions drafted. Review every question and answer before publishing.`;
+            message = `${summarise(generated.questions)} drafted. Next: check each question and answer, then press Approve & publish.`;
           } catch (error) {
             errorMessage = `The exam draft was saved, but questions could not be generated automatically: ${error.message}`;
           }
@@ -367,7 +470,7 @@
           if (values.kind === "objective") {
             question.options = Object.fromEntries(letters.map((letter) => [letter, values[`option_${letter}`]]));
             question.correct = values.correct;
-          }
+          } else question.answer = values.answer;
           const isEdit = form.dataset.form === "edit-question";
           await api(`/api/teacher/exams/${activeExamId}/questions${isEdit ? `/${form.dataset.id}` : ""}`, { method: isEdit ? "PATCH" : "POST", body: question });
           message = isEdit ? "Question saved." : "Question added.";
@@ -377,7 +480,20 @@
         case "ai-draft": {
           const result = await draftRequest(values);
           for (const question of result.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
-          message = `${result.questions.length} more AI draft questions added. Review them before publishing.`;
+          message = `${summarise(result.questions)} added. Review them before publishing.`;
+          await refresh();
+          break;
+        }
+        case "review": {
+          const marks = {};
+          const feedback = {};
+          for (const [key, value] of Object.entries(values)) {
+            if (key.startsWith("mark_")) marks[key.slice(5)] = value;
+            if (key.startsWith("feedback_")) feedback[key.slice(9)] = value;
+          }
+          const result = await api(`/api/teacher/submissions/${form.dataset.id}/review`, { method: "POST", body: { marks, feedback, comment: values.comment } });
+          message = result.message;
+          scoreData = await api(`/api/teacher/exams/${scoreData.exam.id}/scores`);
           await refresh();
           break;
         }
