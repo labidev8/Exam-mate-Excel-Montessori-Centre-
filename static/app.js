@@ -9,6 +9,7 @@
   let message = "";
   let errorMessage = "";
   let adminData = null;
+  let teacherData = null;
   let studentData = null;
   let scoreData = null;
   let bank = [];
@@ -16,8 +17,7 @@
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
-  const id = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  const examById = (examId) => adminData?.exams.find((exam) => exam.id === examId)
+  const examById = (examId) => teacherData?.exams.find((exam) => exam.id === examId)
     || studentData?.exams.find((exam) => exam.id === examId);
 
   async function api(url, options = {}) {
@@ -34,50 +34,60 @@
 
   function shell(content) {
     const theme = user?.role === "admin" ? "admin-theme" : "student-theme";
+    const dashboard = user?.role === "admin" ? "Administration" : user?.role === "teacher" ? "Teacher dashboard" : "My exams";
     const navigation = user
-      ? `<a href="#" data-action="dashboard">${user.role === "admin" ? "Teacher dashboard" : "My exams"}</a><button class="nav-button" data-action="logout">Sign out</button>`
-      : `<a href="#" data-screen="login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a>`;
+      ? `<a href="#" data-action="dashboard">${dashboard}</a><button class="nav-button" data-action="logout">Sign out</button>`
+      : screen === "home"
+        ? `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a><a href="#" data-screen="admin-login">Admin sign in</a>`
+        : `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a>`;
     app.innerHTML = `<header class="topbar ${theme}"><a class="brand" href="#" data-screen="home"><span class="brand-mark">E</span> ExamMate</a><nav>${navigation}</nav></header><main class="page">${message ? `<div class="flash success" role="status">${escapeHtml(message)}</div>` : ""}${errorMessage ? `<div class="flash error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}${content}</main><footer class="footer">ExamMate <span>•</span> Made for Ghanaian classrooms</footer>`;
     message = "";
     errorMessage = "";
   }
 
   function home() {
-    shell(`<section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="register">Create student account</a><a class="button quiet" href="#" data-screen="login">Student sign in</a></div><a class="teacher-link" href="#" data-screen="teacher-login">Are you a teacher? Sign in here →</a></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your objective score at once.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
+    shell(`<section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your objective score at once.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
   }
 
   function auth(mode) {
-    const registering = mode === "register";
-    const teacher = mode === "teacher-login";
-    shell(`<section class="auth-wrap"><div class="auth-intro"><span class="eyebrow">${teacher ? "TEACHER SPACE" : "STUDENT SPACE"}</span><h1>${registering ? "Let’s get started." : teacher ? "Teacher sign in." : "Welcome back!"}</h1><p>${registering ? "Request an account and your teacher will approve it." : teacher ? "Your classroom tools, all in one place." : "Sign in to find your published exams."}</p></div><form class="panel auth-form" data-form="auth" data-mode="${mode}">${registering ? `<label>Full name<input name="name" autocomplete="name" maxlength="100" required></label>` : ""}<label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label>Password<input name="password" type="password" autocomplete="${registering ? "new-password" : "current-password"}" minlength="${registering ? 8 : 1}" required></label><button class="button primary full" type="submit">${registering ? "Request an account" : teacher ? "Sign in to admin" : "Student sign in"}</button>${registering ? `<p class="form-note">Your teacher will approve your account before you can sign in.</p>` : ""}<p class="auth-switch">${registering ? `Already have an account? <a href="#" data-screen="login">Sign in</a>` : teacher ? `Looking for the student page? <a href="#" data-screen="login">Student sign in</a>` : `New to ExamMate? <a href="#" data-screen="register">Request an account</a>`}</p></form></section>`);
+    const adminMode = mode === "admin-login";
+    const teacherMode = mode === "teacher-login";
+    const roleLabel = adminMode ? "ADMINISTRATOR" : teacherMode ? "TEACHER" : "STUDENT";
+    shell(`<section class="auth-wrap"><div class="auth-intro"><span class="eyebrow">${roleLabel} SIGN IN</span><h1>${adminMode ? "Administrator sign in." : teacherMode ? "Teacher sign in." : "Welcome back!"}</h1><p>${adminMode ? "Manage staff accounts and student assignments." : teacherMode ? "Create exams for the students assigned to you." : "Sign in to find your published exams."}</p></div><form class="panel auth-form" data-form="auth" data-mode="${mode}"><label>Email address<input name="email" type="email" autocomplete="username" maxlength="254" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">${adminMode ? "Sign in to administration" : teacherMode ? "Sign in as teacher" : "Student sign in"}</button><p class="auth-switch"><a href="#" data-screen="${adminMode ? "teacher-login" : "student-login"}">Return to ${adminMode ? "teacher" : "student"} sign in</a></p></form></section>`);
   }
 
   async function refresh() {
-    if (user?.role === "admin") {
-      adminData = await api("/api/admin/dashboard");
-      return;
-    }
-    if (user?.role === "student") studentData = await api("/api/student/dashboard");
+    if (user?.role === "admin") adminData = await api("/api/admin/dashboard");
+    else if (user?.role === "teacher") teacherData = await api("/api/teacher/dashboard");
+    else if (user?.role === "student") studentData = await api("/api/student/dashboard");
+  }
+
+  function accountForm(role) {
+    const teachers = adminData.teachers;
+    return `<section class="panel form-panel"><h2>Create ${role} account</h2><form data-form="create-account" data-role="${role}"><label>Full name<input name="name" autocomplete="name" required maxlength="100"></label><label>${role === "student" ? "Student or parent email" : "Teacher email"}<input name="email" type="email" autocomplete="email" required maxlength="254"></label>${role === "student" ? `<label>Assign teacher<select name="teacherId"><option value="">Unassigned</option>${teachers.map((teacher) => `<option value="${teacher.id}">${escapeHtml(teacher.name)}</option>`).join("")}</select></label>` : ""}<button class="button primary" type="submit">Create account</button><p class="form-note">A temporary password will appear for you to share privately. ExamMate will not email it.</p></form></section>`;
   }
 
   function admin() {
-    const pending = adminData.students.filter((student) => !student.approved);
-    const students = adminData.students.filter((student) => student.approved);
-    const submissions = adminData.submissions;
-    const studentsHtml = (items, actions) => items.length ? items.map((student) => `<div class="student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div><div class="row-actions">${actions(student)}</div></div>`).join("") : `<p class="muted">${pending === items ? "No account requests." : "Approved student accounts will appear here."}</p>`;
-    const examCards = adminData.exams.length ? `<div class="exam-grid admin-exam-grid">${adminData.exams.map((exam) => `<article class="exam-card demo-panel"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="status ${exam.status}">${exam.status}</span></div><h3>${escapeHtml(exam.title)}</h3><p>${exam.questions.length} questions${exam.topic ? ` · ${escapeHtml(exam.topic)}` : ""}</p><div class="card-actions">${exam.status === "draft" ? `<button class="button small primary" data-action="edit-exam" data-id="${exam.id}">Edit draft</button>` : `<button class="button small primary" data-action="scores" data-id="${exam.id}">View scores</button>`}<button class="button small quiet" data-action="preview" data-id="${exam.id}">Preview</button><button class="text-button" data-action="word" data-id="${exam.id}">Export Word</button><button class="text-button danger-text" data-action="delete-exam" data-id="${exam.id}">Delete</button></div></article>`).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>No exams just yet</h3><p>Create your first exam when you’re ready.</p></div>`;
-    const scoreRows = submissions.length ? submissions.slice().reverse().map((item) => {
-      const exam = examById(item.examId);
-      return exam ? `<div class="score-row"><button class="link-button" data-action="scores" data-id="${exam.id}"><strong>${escapeHtml(item.student.name)}</strong>, ${escapeHtml(exam.title)}</button><span>${item.score}/${item.total}</span></div>` : "";
-    }).join("") : `<p class="muted">No submitted scores yet.</p>`;
-    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER DASHBOARD</span><h1>Classroom</h1></div><button class="button primary" data-action="new-exam">＋ New exam</button></div><div class="admin-dashboard-grid"><div class="admin-column">${pending.length ? `<section class="section-block demo-panel"><div class="section-title"><h2>Account requests</h2><span class="count-pill">${pending.length}</span></div>${studentsHtml(pending, (student) => `<button class="button small teal-button" data-action="approve" data-id="${student.id}">Approve and email</button>`)}</section>` : ""}<section class="section-block demo-panel"><div class="section-title"><h2>Students</h2></div>${studentsHtml(students, (student) => `<button class="text-button" data-action="reset-password" data-id="${student.id}">Reset password</button><button class="text-button danger-text" data-action="remove-student" data-id="${student.id}">Remove</button>`)}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>Exams</h2></div>${examCards}</section></div><div class="admin-column"><section class="section-block demo-panel"><div class="section-title"><h2>Scores</h2><button class="text-button" data-action="download-all">Download CSV</button></div>${scoreRows}</section></div></div>`);
+    const teacherRows = adminData.teachers.length ? adminData.teachers.map((teacher) => `<div class="student-row"><div><strong>${escapeHtml(teacher.name)}</strong><span>${escapeHtml(teacher.email)} · ${teacher.studentCount} assigned students</span></div><div class="row-actions"><button class="text-button" data-action="reset-password" data-id="${teacher.id}">Reset password</button><button class="text-button danger-text" data-action="remove-account" data-id="${teacher.id}" data-role="teacher">Remove</button></div></div>`).join("") : `<p class="muted">Create a teacher account before assigning students.</p>`;
+    const studentRows = adminData.students.length ? adminData.students.map((student) => `<div class="student-row admin-student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div><form class="assignment-form" data-form="assign-student" data-id="${student.id}"><label class="visually-hidden" for="teacher-${student.id}">Assigned teacher</label><select id="teacher-${student.id}" name="teacherId"><option value="">Unassigned</option>${adminData.teachers.map((teacher) => `<option value="${teacher.id}" ${teacher.id === student.teacherId ? "selected" : ""}>${escapeHtml(teacher.name)}</option>`).join("")}</select><button class="button small quiet" type="submit">Save assignment</button></form><div class="row-actions"><button class="text-button" data-action="reset-password" data-id="${student.id}">Reset password</button><button class="text-button danger-text" data-action="remove-account" data-id="${student.id}" data-role="student">Remove</button></div></div>`).join("") : `<p class="muted">Create student accounts and assign a teacher.</p>`;
+    shell(`<div class="dashboard-head"><div><span class="eyebrow">ADMINISTRATION</span><h1>School accounts</h1><p>Create accounts and manage teacher assignments.</p></div></div><div class="editor-columns">${accountForm("teacher")}${accountForm("student")}</div><section class="section-block panel form-panel"><div class="section-title"><h2>Teachers</h2></div>${teacherRows}</section><section class="section-block panel form-panel"><div class="section-title"><h2>Students</h2></div>${studentRows}</section><p class="notice">Share account emails and temporary passwords with your school community using your approved channels.</p>`);
+  }
+
+  function teacher() {
+    const cards = teacherData.exams.length ? `<div class="exam-grid admin-exam-grid">${teacherData.exams.map((exam) => `<article class="exam-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="status ${exam.status}">${exam.status}</span></div><h3>${escapeHtml(exam.title)}</h3><p>${exam.questions.length} questions · ${escapeHtml(exam.topic)}</p><div class="card-actions">${exam.status === "draft" ? `<button class="button small primary" data-action="edit-exam" data-id="${exam.id}">Edit draft</button>` : `<button class="button small primary" data-action="scores" data-id="${exam.id}">View scores</button>`}<button class="button small quiet" data-action="preview" data-id="${exam.id}">Preview</button><button class="text-button" data-action="word" data-id="${exam.id}">Export Word</button><button class="text-button danger-text" data-action="delete-exam" data-id="${exam.id}">Delete</button></div></article>`).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>No exams yet</h3><p>Create an exam from a topic to automatically draft questions.</p></div>`;
+    const students = teacherData.students.length ? teacherData.students.map((student) => `<div class="student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div></div>`).join("") : `<p class="muted">The administrator has not assigned students to you yet.</p>`;
+    const scores = teacherData.submissions.length ? teacherData.submissions.map((submission) => {
+      const exam = teacherData.exams.find((item) => item.id === submission.examId);
+      return exam ? `<div class="score-row"><button class="link-button" data-action="scores" data-id="${exam.id}"><strong>${escapeHtml(submission.student.name)}</strong>, ${escapeHtml(exam.title)}</button><span>${submission.score}/${submission.total}</span></div>` : "";
+    }).join("") : `<p class="muted">No results from your assigned students yet.</p>`;
+    shell(`<div class="dashboard-head"><div><span class="eyebrow">TEACHER SPACE</span><h1>Hello, ${escapeHtml(teacherData.user.name.split(" ")[0])}</h1><p>Only students assigned to you are shown here.</p></div><button class="button primary" data-action="new-exam">＋ New exam</button></div><div class="admin-dashboard-grid"><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students</h2><span class="count-pill">${teacherData.students.length}</span></div>${students}</section></div><div class="admin-column"><section class="section-block"><div class="section-title"><h2>My exams</h2></div>${cards}</section></div><div class="admin-column"><section class="section-block dashboard-panel"><div class="section-title"><h2>My students’ scores</h2></div>${scores}</section></div></div>`);
   }
 
   function student() {
     const cards = studentData.exams.length ? `<div class="exam-grid">${studentData.exams.map((exam) => {
       const submission = studentData.submissions.find((item) => item.examId === exam.id);
       return `<article class="exam-card student-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="question-type">${exam.questions.length} questions</span></div><h3>${escapeHtml(exam.title)}</h3>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}${submission ? `<div class="score-box"><span>Objective score</span><strong>${submission.score} / ${submission.total}</strong></div><span class="status submitted">Submitted</span>` : `<button class="button primary" data-action="take-exam" data-id="${exam.id}">Start exam →</button>`}</article>`;
-    }).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>Nothing to take yet</h3><p>Published exams from your teacher will show up here.</p></div>`;
+    }).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>Nothing to take yet</h3><p>Your teacher’s published exams will show up here.</p></div>`;
     shell(`<div class="dashboard-head"><div><span class="eyebrow">STUDENT SPACE</span><h1>Hello, ${escapeHtml(studentData.user.name.split(" ")[0])}!</h1><p>Choose an exam and give it your best.</p></div><div class="welcome-badge">✦ <span>You’ve got this!</span></div></div><section class="section-block"><div class="section-title"><h2>Your exams</h2></div>${cards}</section>`);
   }
 
@@ -87,32 +97,36 @@
 
   function renderEditor() {
     const exam = examById(activeExamId);
-    if (!exam) { screen = "admin"; render(); return; }
-    const heading = `<a class="back-link" href="#" data-action="dashboard">← Dashboard</a><div class="page-heading"><span class="eyebrow">${exam.status.toUpperCase()} EXAM</span><h1>${escapeHtml(exam.title)}</h1><p>${escapeHtml(exam.subject)}${exam.topic ? ` · ${escapeHtml(exam.topic)}` : ""}</p></div>`;
+    if (!exam) { screen = "teacher"; render(); return; }
+    const heading = `<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="page-heading"><span class="eyebrow">${exam.status.toUpperCase()} EXAM</span><h1>${escapeHtml(exam.title)}</h1><p>${escapeHtml(exam.subject)} · ${escapeHtml(exam.topic)}</p></div>`;
     if (exam.status !== "draft") {
       shell(`${heading}<p class="notice">Published exams are read-only to preserve student attempts and scores.</p><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button quiet" data-action="word" data-id="${exam.id}">Export Word exam and marking scheme</button>`);
       return;
     }
     const formFields = `<label>Question<textarea name="prompt" rows="3" required></textarea></label><div class="two-col"><label>Type<select name="kind"><option value="objective">Objective</option><option value="written">Written</option></select></label><label>Marks<input name="marks" type="number" min="1" max="1000" value="1" required></label></div><div class="options-add">${letters.map((letter) => `<label>Option ${letter}<input name="option_${letter}" required></label>`).join("")}<label>Correct answer<select name="correct" required><option value="">Choose one</option>${letters.map((letter) => `<option value="${letter}">${letter}</option>`).join("")}</select></label></div>`;
-    shell(`${heading}<form class="panel compact-form" data-form="exam-details"><h2>Exam details</h2><div class="two-col"><label>Title<input name="title" value="${escapeHtml(exam.title)}" maxlength="160" required></label><label>Subject<input name="subject" value="${escapeHtml(exam.subject)}" maxlength="100" required></label></div><div class="two-col"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}"></label><label>Instructions<input name="instructions" value="${escapeHtml(exam.instructions)}"></label></div><button class="button small quiet" type="submit">Save details</button></form><section class="section-block"><div class="section-title"><h2>Questions <span class="count-pill">${exam.questions.length}</span></h2></div><div class="question-list">${exam.questions.map(questionEditor).join("") || `<p class="muted">Add a question below or copy one from the question bank.</p>`}</div></section><div class="editor-columns"><section class="panel form-panel"><h2>Add a question</h2><form data-form="add-question">${formFields}<button class="button primary" type="submit">Add question</button></form><h2 class="ai-heading">Draft questions with AI</h2><form data-form="ai-draft"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" placeholder="e.g. Ghana's regions" required></label><button class="button quiet" type="submit">Draft five questions</button></form><p class="form-note">AI drafts are added as editable questions for your review; check accuracy before publishing.</p></section><section class="panel form-panel"><h2>Question bank</h2><p class="muted">Reuse a question from a published exam.</p>${bank.map((question) => `<div class="bank-row"><p>${escapeHtml(question.prompt)}<small>${escapeHtml(question.sourceTitle)}</small></p><button class="button small quiet" data-action="copy-question" data-id="${question.id}">Copy</button></div>`).join("") || `<p class="muted">Publish an exam first to build your question bank.</p>`}</section></div><div class="publish-bar"><div><strong>Ready for your students?</strong><small>Published exams appear in student accounts.</small></div><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button primary" data-action="publish" data-id="${exam.id}">Approve & publish</button></div>`);
+    shell(`${heading}<form class="panel compact-form" data-form="exam-details"><h2>Exam details</h2><div class="two-col"><label>Title<input name="title" value="${escapeHtml(exam.title)}" maxlength="160" required></label><label>Subject<input name="subject" value="${escapeHtml(exam.subject)}" maxlength="100" required></label></div><div class="two-col"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><label>Instructions<input name="instructions" value="${escapeHtml(exam.instructions)}"></label></div><button class="button small quiet" type="submit">Save details</button></form><section class="section-block"><div class="section-title"><h2>Questions <span class="count-pill">${exam.questions.length}</span></h2></div><div class="question-list">${exam.questions.map(questionEditor).join("") || `<p class="muted">AI questions will appear here. Review and correct them before publishing.</p>`}</div></section><div class="editor-columns"><section class="panel form-panel"><h2>Add a question</h2><form data-form="add-question">${formFields}<button class="button primary" type="submit">Add question</button></form><h2 class="ai-heading">Generate more questions</h2><form data-form="ai-draft"><label>Topic<input name="topic" value="${escapeHtml(exam.topic)}" required></label><button class="button quiet" type="submit">Draft five questions</button></form><p class="form-note">AI drafts include suggested answers. Check every question and correct answer before publishing.</p></section><section class="panel form-panel"><h2>My question bank</h2><p class="muted">Reuse a question from one of your published exams.</p>${bank.map((question) => `<div class="bank-row"><p>${escapeHtml(question.prompt)}<small>${escapeHtml(question.sourceTitle)}</small></p><button class="button small quiet" data-action="copy-question" data-id="${question.id}">Copy</button></div>`).join("") || `<p class="muted">Publish an exam first to build your question bank.</p>`}</section></div><div class="publish-bar"><div><strong>Ready for your students?</strong><small>Check every AI suggestion before publishing.</small></div><button class="button quiet" data-action="preview" data-id="${exam.id}">Preview student view</button><button class="button primary" data-action="publish" data-id="${exam.id}">Approve & publish</button></div>`);
+  }
+
+  function renderNewExam() {
+    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="page-heading"><span class="eyebrow">NEW EXAM</span><h1>Create an exam from a topic.</h1><p>Entering a topic automatically drafts questions for you to review.</p></div><form class="panel form-panel" data-form="new-exam"><label>Exam title<input name="title" placeholder="e.g. Our Environment — Term 2" required maxlength="160"></label><div class="two-col"><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic<input name="topic" placeholder="e.g. Plants and animals" required maxlength="300"></label></div><label>Instructions <span class="optional">(optional)</span><textarea name="instructions" rows="3"></textarea></label><button class="button primary" type="submit">Create draft & generate questions →</button><p class="form-note">Generated questions and answer keys are drafts. Review for accuracy before publishing.</p></form>`);
   }
 
   function renderTake(preview = false) {
     const exam = examById(activeExamId);
-    if (!exam) { screen = user.role === "admin" ? "admin" : "student"; render(); return; }
+    if (!exam) { screen = user.role === "teacher" ? "teacher" : "student"; render(); return; }
     const questions = exam.questions.map((question, index) => `<fieldset class="panel question-card"><legend><span class="q-number">${index + 1}</span><span class="q-marks">${question.marks} mark${question.marks === 1 ? "" : "s"}</span></legend><h2>${escapeHtml(question.prompt)}</h2>${question.kind === "objective" ? `<div class="option-list">${letters.map((letter) => `<label class="option"><input type="radio" name="answer_${question.id}" value="${letter}" ${preview ? "disabled" : ""} required><span class="option-letter">${letter}</span><span>${escapeHtml(question.options[letter])}</span></label>`).join("")}</div>` : `<label class="written-answer"><span class="visually-hidden">Your written answer</span><textarea name="answer_${question.id}" rows="5" placeholder="Type your answer here…" ${preview ? "disabled" : ""}></textarea></label>`}</fieldset>`).join("");
-    shell(`<a class="back-link" href="#" data-action="${preview ? "dashboard" : "student-dashboard"}">← ${preview ? "Back to dashboard" : "My exams"}</a><div class="page-heading"><span class="eyebrow">${escapeHtml(exam.subject)}${preview ? " · PREVIEW" : ""}</span><h1>${escapeHtml(exam.title)}</h1>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}</div>${preview ? `${questions}<p class="notice">This is a preview. Answers are not saved.</p>` : `<form class="exam-form" data-form="take-exam">${questions}<button class="button primary submit-exam" type="submit">Submit exam</button></form>`}`);
+    shell(`<a class="back-link" href="#" data-action="${preview ? "dashboard" : "student-dashboard"}">← ${preview ? "Teacher dashboard" : "My exams"}</a><div class="page-heading"><span class="eyebrow">${escapeHtml(exam.subject)}${preview ? " · PREVIEW" : ""}</span><h1>${escapeHtml(exam.title)}</h1>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}</div>${preview ? `${questions}<p class="notice">This is a preview. Answers are not saved.</p>` : `<form class="exam-form" data-form="take-exam">${questions}<button class="button primary submit-exam" type="submit">Submit exam</button></form>`}`);
   }
 
   function renderScores() {
     const exam = scoreData.exam;
-    const rows = scoreData.submissions.length ? scoreData.submissions.map((submission) => `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(submission.student.name)}</strong><small>${escapeHtml(submission.student.email)}</small></div><span class="score-pill">${submission.score} / ${submission.total}</span><time>${new Date(submission.submittedAt).toLocaleString()}</time></div><details><summary>View written answers and responses</summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${escapeHtml(question.prompt)} ${question.kind === "written" ? `<span class="question-type">Written · ${question.marks} marks</span>` : ""}</strong><p>${escapeHtml(submission.answers[question.id] || "No answer provided.")}${question.kind === "objective" ? ` · Answer: ${escapeHtml(submission.answers[question.id] || "—")}` : ""}</p></div>`).join("")}</div></details></article>`).join("") : `<div class="empty-state"><span>✓</span><h3>No submissions yet</h3><p>Scores will appear when students finish this exam.</p></div>`;
-    shell(`<a class="back-link" href="#" data-action="dashboard">← Dashboard</a><div class="dashboard-head"><div><span class="eyebrow">RESULTS</span><h1>${escapeHtml(exam.title)}</h1><p>Objective scores and student responses.</p></div><button class="button primary" data-action="download-scores" data-id="${exam.id}">Download scores CSV ↓</button></div>${rows}`);
+    const rows = scoreData.submissions.length ? scoreData.submissions.map((submission) => `<article class="submission-card"><div class="score-heading"><div><strong>${escapeHtml(submission.student.name)}</strong><small>${escapeHtml(submission.student.email)}</small></div><span class="score-pill">${submission.score} / ${submission.total}</span><time>${new Date(submission.submittedAt).toLocaleString()}</time></div><details><summary>View written answers and responses</summary><div class="response-list">${exam.questions.map((question, index) => `<div><strong>${escapeHtml(question.prompt)} ${question.kind === "written" ? `<span class="question-type">Written · ${question.marks} marks</span>` : ""}</strong><p>${escapeHtml(submission.answers[question.id] || "No answer provided.")}${question.kind === "objective" ? ` · Answer: ${escapeHtml(submission.answers[question.id] || "—")}` : ""}</p></div>`).join("")}</div></details></article>`).join("") : `<div class="empty-state"><span>✓</span><h3>No submissions yet</h3><p>Scores will appear when your students finish this exam.</p></div>`;
+    shell(`<a class="back-link" href="#" data-action="dashboard">← Teacher dashboard</a><div class="dashboard-head"><div><span class="eyebrow">RESULTS</span><h1>${escapeHtml(exam.title)}</h1><p>Scores and responses from students assigned to you.</p></div><button class="button primary" data-action="download-scores" data-id="${exam.id}">Download scores CSV ↓</button></div>${rows}`);
   }
 
   function examForm(exam) {
     const questions = exam.questions.map((question, index) => `<article><h3>${index + 1}. ${escapeHtml(question.prompt)} (${question.marks} marks)</h3>${question.kind === "objective" ? `<ol type="A">${letters.map((letter) => `<li>${escapeHtml(question.options[letter])}</li>`).join("")}</ol>` : `<p>Written response: ______________________________________</p>`}</article>`).join("");
-    return `<h1>${escapeHtml(exam.title)}</h1><p>${escapeHtml(exam.subject)}${exam.topic ? ` · ${escapeHtml(exam.topic)}` : ""}</p>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}${questions}`;
+    return `<h1>${escapeHtml(exam.title)}</h1><p>${escapeHtml(exam.subject)} · ${escapeHtml(exam.topic)}</p>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}${questions}`;
   }
 
   function download(name, content, type) {
@@ -148,10 +162,16 @@
     try {
       if (user?.role === "admin") {
         if (!adminData) await refresh();
+        admin();
+        return;
+      }
+      if (user?.role === "teacher") {
+        if (!teacherData) await refresh();
         if (screen === "editor") renderEditor();
-        else if (screen === "preview") renderTake(true);
+        else if (screen === "new-exam") renderNewExam();
         else if (screen === "scores") renderScores();
-        else admin();
+        else if (screen === "preview") renderTake(true);
+        else teacher();
         return;
       }
       if (user?.role === "student") {
@@ -160,13 +180,14 @@
         else student();
         return;
       }
-      if (["register", "login", "teacher-login"].includes(screen)) auth(screen);
+      if (["student-login", "teacher-login", "admin-login"].includes(screen)) auth(screen);
       else home();
     } catch (error) {
       errorMessage = error.message;
       if (error.message.includes("sign in") || error.message.includes("permission")) {
         user = null;
         adminData = null;
+        teacherData = null;
         studentData = null;
         screen = "home";
       }
@@ -197,43 +218,48 @@
     const targetId = button.dataset.id;
     const exam = examById(targetId);
     try {
-      if (action === "dashboard") { screen = user?.role === "admin" ? "admin" : "student"; await refresh(); }
+      if (action === "dashboard") { screen = user.role; await refresh(); }
       else if (action === "student-dashboard") screen = "student";
-      else if (action === "logout") { await api("/api/logout", { method: "POST", body: {} }); user = null; adminData = null; studentData = null; screen = "home"; }
-      else if (action === "new-exam") screen = "new-exam";
-      else if (action === "edit-exam") { activeExamId = targetId; bank = (await api("/api/admin/question-bank")).questions; screen = "editor"; }
-      else if (action === "scores") { scoreData = await api(`/api/admin/exams/${targetId}/scores`); screen = "scores"; }
-      else if (action === "preview") { activeExamId = targetId; screen = "preview"; }
+      else if (action === "logout") {
+        await api("/api/logout", { method: "POST", body: {} });
+        user = null; adminData = null; teacherData = null; studentData = null; screen = "home";
+      } else if (action === "new-exam") screen = "new-exam";
+      else if (action === "edit-exam") {
+        activeExamId = targetId;
+        bank = (await api("/api/teacher/question-bank")).questions;
+        screen = "editor";
+      } else if (action === "scores") {
+        scoreData = await api(`/api/teacher/exams/${targetId}/scores`);
+        screen = "scores";
+      } else if (action === "preview") { activeExamId = targetId; screen = "preview"; }
       else if (action === "take-exam") { activeExamId = targetId; screen = "take"; }
-      else if (action === "approve" || action === "reset-password") {
-        const result = await api(`/api/admin/students/${targetId}/${action === "approve" ? "approve" : "reset-password"}`, { method: "POST", body: {} });
-        if (result.emailSent === false) errorMessage = result.message;
-        else message = result.message;
+      else if (action === "reset-password") {
+        const result = await api(`/api/admin/users/${targetId}/reset-password`, { method: "POST", body: {} });
+        message = `${result.message} Temporary password: ${result.temporaryPassword}`;
         await refresh();
-      } else if (action === "remove-student" && window.confirm("Remove this student and delete their answers and scores?")) {
-        const result = await api(`/api/admin/students/${targetId}/remove`, { method: "POST", body: { confirm: true } });
+      } else if (action === "remove-account" && window.confirm(`Remove this ${button.dataset.role} account and its related records?`)) {
+        const result = await api(`/api/admin/users/${targetId}`, { method: "DELETE", body: { confirm: true } });
         message = result.message;
         await refresh();
-      } else if (action === "publish" && window.confirm("Publish this exam? Students will be able to take it.")) {
-        const result = await api(`/api/admin/exams/${targetId}/publish`, { method: "POST", body: {} });
+      } else if (action === "publish" && window.confirm("Publish this exam? Only your assigned students will be able to take it.")) {
+        const result = await api(`/api/teacher/exams/${targetId}/publish`, { method: "POST", body: {} });
         message = result.message;
         await refresh();
-        screen = "admin";
+        screen = "teacher";
       } else if (action === "delete-exam" && window.confirm(`Delete "${exam?.title}" and all submissions?`)) {
-        const result = await api(`/api/admin/exams/${targetId}`, { method: "DELETE" });
+        const result = await api(`/api/teacher/exams/${targetId}`, { method: "DELETE" });
         message = result.message;
         await refresh();
       } else if (action === "delete-question" && window.confirm("Delete this question?")) {
-        await api(`/api/admin/exams/${activeExamId}/questions/${targetId}`, { method: "DELETE" });
+        await api(`/api/teacher/exams/${activeExamId}/questions/${targetId}`, { method: "DELETE" });
         message = "Question deleted.";
         await refresh();
       } else if (action === "copy-question") {
-        await api(`/api/admin/exams/${activeExamId}/questions`, { method: "POST", body: { copyId: targetId } });
+        await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: { copyId: targetId } });
         message = "Question copied to this draft.";
         await refresh();
       } else if (action === "word") exportWord(exam);
       else if (action === "download-scores") csvDownload(scoreData.submissions, [scoreData.exam], `${scoreData.exam.title}-scores.csv`);
-      else if (action === "download-all") csvDownload(adminData.submissions, adminData.exams, "exammate-scores.csv");
       await render();
     } catch (error) {
       errorMessage = error.message;
@@ -250,51 +276,66 @@
       switch (form.dataset.form) {
         case "auth": {
           const mode = form.dataset.mode;
-          if (mode === "register") {
-            const result = await api("/api/register", { method: "POST", body: values });
-            message = result.message;
-            screen = "login";
-          } else {
-            const result = await api("/api/login", { method: "POST", body: { ...values, role: mode === "teacher-login" ? "admin" : "student" } });
-            user = result.user;
-            screen = user.role === "admin" ? "admin" : "student";
-            adminData = null;
-            studentData = null;
-          }
+          const role = mode === "admin-login" ? "admin" : mode === "teacher-login" ? "teacher" : "student";
+          const result = await api("/api/login", { method: "POST", body: { ...values, role } });
+          user = result.user;
+          screen = user.role;
+          adminData = null; teacherData = null; studentData = null;
+          break;
+        }
+        case "create-account": {
+          const role = form.dataset.role;
+          const result = await api(`/api/admin/${role === "teacher" ? "teachers" : "students"}`, { method: "POST", body: values });
+          message = `${result.message} Email: ${result.user.email}. Temporary password: ${result.temporaryPassword}`;
+          await refresh();
+          break;
+        }
+        case "assign-student": {
+          const result = await api(`/api/admin/students/${form.dataset.id}/assignment`, { method: "PATCH", body: values });
+          message = result.message;
+          await refresh();
           break;
         }
         case "new-exam": {
-          const result = await api("/api/admin/exams", { method: "POST", body: values });
+          const result = await api("/api/teacher/exams", { method: "POST", body: values });
           activeExamId = result.exam.id;
           await refresh();
-          bank = (await api("/api/admin/question-bank")).questions;
+          bank = (await api("/api/teacher/question-bank")).questions;
           screen = "editor";
-          message = "Draft created.";
+          try {
+            const generated = await api("/api/teacher/ai-draft", { method: "POST", body: { topic: values.topic } });
+            for (const question of generated.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
+            message = `${generated.questions.length} questions drafted from “${values.topic}”. Review every question and answer before publishing.`;
+          } catch (error) {
+            errorMessage = `The exam draft was saved, but questions could not be generated automatically: ${error.message}`;
+          }
+          await refresh();
+          bank = (await api("/api/teacher/question-bank")).questions;
           break;
         }
         case "exam-details":
-          await api(`/api/admin/exams/${activeExamId}`, { method: "PATCH", body: values });
+          await api(`/api/teacher/exams/${activeExamId}`, { method: "PATCH", body: values });
           message = "Exam details saved.";
           await refresh();
-          bank = (await api("/api/admin/question-bank")).questions;
+          bank = (await api("/api/teacher/question-bank")).questions;
           break;
         case "add-question":
         case "edit-question": {
-          const kind = values.kind;
-          const question = { prompt: values.prompt, kind, marks: Number(values.marks) };
-          if (kind === "objective") {
+          const question = { prompt: values.prompt, kind: values.kind, marks: Number(values.marks) };
+          if (values.kind === "objective") {
             question.options = Object.fromEntries(letters.map((letter) => [letter, values[`option_${letter}`]]));
             question.correct = values.correct;
           }
-          await api(`/api/admin/exams/${activeExamId}/questions${form.dataset.form === "edit-question" ? `/${form.dataset.id}` : ""}`, { method: form.dataset.form === "edit-question" ? "PATCH" : "POST", body: question });
-          message = form.dataset.form === "edit-question" ? "Question saved." : "Question added.";
+          const isEdit = form.dataset.form === "edit-question";
+          await api(`/api/teacher/exams/${activeExamId}/questions${isEdit ? `/${form.dataset.id}` : ""}`, { method: isEdit ? "PATCH" : "POST", body: question });
+          message = isEdit ? "Question saved." : "Question added.";
           await refresh();
           break;
         }
         case "ai-draft": {
-          const result = await api("/api/admin/ai-draft", { method: "POST", body: values });
-          for (const question of result.questions) await api(`/api/admin/exams/${activeExamId}/questions`, { method: "POST", body: question });
-          message = `${result.questions.length} AI draft questions added. Review them before publishing.`;
+          const result = await api("/api/teacher/ai-draft", { method: "POST", body: values });
+          for (const question of result.questions) await api(`/api/teacher/exams/${activeExamId}/questions`, { method: "POST", body: question });
+          message = `${result.questions.length} more AI draft questions added. Review them before publishing.`;
           await refresh();
           break;
         }
@@ -316,22 +357,12 @@
     }
   });
 
-  function renderNewExam() {
-    shell(`<a class="back-link" href="#" data-action="dashboard">← Dashboard</a><div class="page-heading"><span class="eyebrow">NEW EXAM</span><h1>Set up your exam.</h1><p>Start with the details. You can add questions next.</p></div><form class="panel form-panel" data-form="new-exam"><label>Exam title<input name="title" placeholder="e.g. Our Environment — Term 2" required maxlength="160"></label><div class="two-col"><label>Subject<input name="subject" placeholder="e.g. Science" required maxlength="100"></label><label>Topic <span class="optional">(optional)</span><input name="topic"></label></div><label>Instructions <span class="optional">(optional)</span><textarea name="instructions" rows="3"></textarea></label><button class="button primary" type="submit">Create draft →</button></form>`);
-  }
-
-  const oldRender = render;
-  render = async function () {
-    if (user?.role === "admin" && screen === "new-exam") { renderNewExam(); return; }
-    return oldRender();
-  };
-
   (async () => {
     try {
       const result = await api("/api/session");
       user = result.user;
       if (user) {
-        screen = user.role === "admin" ? "admin" : "student";
+        screen = user.role;
         await refresh();
       }
       await render();

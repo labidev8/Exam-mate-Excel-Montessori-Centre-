@@ -30,6 +30,10 @@ function id() {
   return crypto.randomBytes(16).toString("hex");
 }
 
+function temporaryPassword() {
+  return crypto.randomBytes(9).toString("base64url");
+}
+
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
   return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (error, key) => {
     if (error) reject(error);
@@ -56,8 +60,19 @@ async function readData() {
       throw new Error("Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 8 characters) before starting ExamMate.");
     }
     const initial = {
-      users: [{ id: id(), name: process.env.ADMIN_NAME || "School Teacher", email: adminEmail, passwordHash: await hashPassword(adminPassword), role: "admin", approved: true, failures: 0, lockedUntil: 0 }],
-      exams: [], submissions: [], sessions: {},
+      users: [{
+        id: id(),
+        name: process.env.ADMIN_NAME || "School Administrator",
+        email: adminEmail,
+        passwordHash: await hashPassword(adminPassword),
+        role: "admin",
+        teacherId: null,
+        failures: 0,
+        lockedUntil: 0,
+      }],
+      exams: [],
+      submissions: [],
+      sessions: {},
     };
     await writeData(initial);
     return initial;
@@ -76,7 +91,13 @@ function writeData(data) {
 }
 
 function publicUser(user) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role, approved: user.approved };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    teacherId: user.teacherId || null,
+  };
 }
 
 function safeExam(exam, includeAnswers) {
@@ -105,7 +126,7 @@ async function getUser(req, data) {
     delete data.sessions[key];
     return null;
   }
-  return data.users.find((user) => user.id === session.userId && user.approved) || null;
+  return data.users.find((user) => user.id === session.userId) || null;
 }
 
 function requireRole(user, role) {
@@ -129,6 +150,12 @@ function requiredText(value, label, max = 500) {
   return text;
 }
 
+function validateEmail(value) {
+  const email = requiredText(value, "Email", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError(400, "Enter a valid email address.");
+  return email;
+}
+
 function validateQuestion(input) {
   const kind = input.kind === "written" ? "written" : input.kind === "objective" ? "objective" : "";
   const marks = Number(input.marks);
@@ -144,17 +171,15 @@ function validateQuestion(input) {
   return question;
 }
 
-async function sendEmail(to, subject, text) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-  if (!apiKey || !from) throw new Error("Email is not configured. Set RESEND_API_KEY and EMAIL_FROM.");
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject, text }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`Email provider returned ${response.status}.`);
+function teacherStudents(data, teacherId) {
+  return data.users.filter((user) => user.role === "student" && user.teacherId === teacherId);
+}
+
+function teacherExam(data, teacher, examId) {
+  const exam = data.exams.find((item) => item.id === examId);
+  if (!exam) throw appError(404, "Exam not found.");
+  if (exam.ownerId !== teacher.id) throw appError(403, "You can only access your own exams.");
+  return exam;
 }
 
 async function draftQuestions(topic) {
@@ -191,41 +216,106 @@ function secureRequest(req) {
   if (!host || new URL(origin).host !== host) throw appError(403, "Request origin could not be verified.");
 }
 
-function csvCell(value) {
-  return `"${String(value ?? "").replace(/"/g, '""')}"`;
+function studentWithTeacher(data, student) {
+  const teacher = data.users.find((user) => user.id === student.teacherId && user.role === "teacher");
+  return { ...publicUser(student), teacherName: teacher?.name || "Unassigned" };
+}
+
+function adminDashboard(data) {
+  return {
+    teachers: data.users.filter((user) => user.role === "teacher").map((teacher) => ({
+      ...publicUser(teacher),
+      studentCount: teacherStudents(data, teacher.id).length,
+    })),
+    students: data.users.filter((user) => user.role === "student").map((student) => studentWithTeacher(data, student)),
+  };
+}
+
+function teacherDashboard(data, teacher) {
+  const assigned = teacherStudents(data, teacher.id);
+  const studentIds = new Set(assigned.map((student) => student.id));
+  const exams = data.exams.filter((exam) => exam.ownerId === teacher.id);
+  const examIds = new Set(exams.map((exam) => exam.id));
+  const submissions = data.submissions
+    .filter((submission) => examIds.has(submission.examId) && studentIds.has(submission.userId))
+    .map((submission) => ({
+      ...submission,
+      student: publicUser(assigned.find((student) => student.id === submission.userId)),
+    }));
+  return {
+    user: publicUser(teacher),
+    students: assigned.map(publicUser),
+    exams: exams.map((exam) => safeExam(exam, true)),
+    submissions,
+  };
+}
+
+function createAccount(data, role, input, teacherId = null) {
+  const name = requiredText(input.name, "Full name", 100);
+  const email = validateEmail(input.email);
+  if (data.users.some((user) => user.email === email)) throw appError(409, "An account already uses that email.");
+  if (role === "student" && teacherId && !data.users.some((user) => user.id === teacherId && user.role === "teacher")) {
+    throw appError(400, "Choose an existing teacher or leave the student unassigned.");
+  }
+  const password = temporaryPassword();
+  const user = {
+    id: id(),
+    name,
+    email,
+    passwordHash: null,
+    role,
+    teacherId: role === "student" ? teacherId : null,
+    failures: 0,
+    lockedUntil: 0,
+  };
+  return hashPassword(password).then((passwordHash) => {
+    user.passwordHash = passwordHash;
+    data.users.push(user);
+    return { user: role === "student" ? studentWithTeacher(data, user) : publicUser(user), temporaryPassword: password };
+  });
 }
 
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const method = req.method;
   const secure = process.env.NODE_ENV === "production";
+
   if (method === "GET" && url.pathname.startsWith("/api/")) {
     const data = await readData();
     const user = await getUser(req, data);
     if (url.pathname === "/api/session") return json(res, 200, { user: user ? publicUser(user) : null });
     if (url.pathname === "/api/admin/dashboard") {
       requireRole(user, "admin");
-      const submissions = data.submissions.map((submission) => ({
-        ...submission,
-        student: publicUser(data.users.find((entry) => entry.id === submission.userId) || { name: "Removed account", email: "", role: "student", approved: false }),
-      }));
-      return json(res, 200, { students: data.users.filter((item) => item.role === "student").map(publicUser), exams: data.exams.map((exam) => safeExam(exam, true)), submissions });
+      return json(res, 200, adminDashboard(data));
+    }
+    if (url.pathname === "/api/teacher/dashboard") {
+      requireRole(user, "teacher");
+      return json(res, 200, teacherDashboard(data, user));
     }
     if (url.pathname === "/api/student/dashboard") {
       requireRole(user, "student");
+      const exams = data.exams.filter((exam) => exam.ownerId === user.teacherId && exam.status === "published");
       const submissions = data.submissions.filter((item) => item.userId === user.id).map(({ examId, score, total, submittedAt }) => ({ examId, score, total, submittedAt }));
-      return json(res, 200, { user: publicUser(user), exams: data.exams.filter((exam) => exam.status === "published").map((exam) => safeExam(exam, false)), submissions });
+      return json(res, 200, {
+        user: publicUser(user),
+        exams: exams.map((exam) => safeExam(exam, false)),
+        submissions,
+      });
     }
-    if (url.pathname === "/api/admin/question-bank") {
-      requireRole(user, "admin");
-      return json(res, 200, { questions: data.exams.filter((exam) => exam.status === "published").flatMap((exam) => exam.questions.map((question) => ({ ...question, sourceTitle: exam.title }))) });
+    if (url.pathname === "/api/teacher/question-bank") {
+      requireRole(user, "teacher");
+      return json(res, 200, {
+        questions: data.exams.filter((exam) => exam.ownerId === user.id && exam.status === "published")
+          .flatMap((exam) => exam.questions.map((question) => ({ ...question, sourceTitle: exam.title }))),
+      });
     }
-    const scoresMatch = url.pathname.match(/^\/api\/admin\/exams\/([a-f0-9]+)\/scores$/);
+    const scoresMatch = url.pathname.match(/^\/api\/teacher\/exams\/([a-f0-9]+)\/scores$/);
     if (scoresMatch) {
-      requireRole(user, "admin");
-      const exam = data.exams.find((item) => item.id === scoresMatch[1]);
-      if (!exam) throw appError(404, "Exam not found.");
-      const submissions = data.submissions.filter((item) => item.examId === exam.id).map((item) => ({ ...item, student: publicUser(data.users.find((student) => student.id === item.userId) || { name: "Removed account", email: "", role: "student" }) }));
+      requireRole(user, "teacher");
+      const exam = teacherExam(data, user, scoresMatch[1]);
+      const assignedIds = new Set(teacherStudents(data, user.id).map((student) => student.id));
+      const submissions = data.submissions.filter((item) => item.examId === exam.id && assignedIds.has(item.userId))
+        .map((item) => ({ ...item, student: publicUser(data.users.find((student) => student.id === item.userId)) }));
       return json(res, 200, { exam: safeExam(exam, true), submissions });
     }
     throw appError(404, "Page not found.");
@@ -251,22 +341,10 @@ async function handle(req, res) {
   const input = await body(req);
   const data = await readData();
 
-  if (method === "POST" && url.pathname === "/api/register") {
-    const name = requiredText(input.name, "Full name", 100);
-    const email = requiredText(input.email, "Email", 254).toLowerCase();
-    const password = String(input.password || "");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw appError(400, "Enter a valid email address.");
-    if (password.length < 8 || password.length > 200) throw appError(400, "Password must be at least 8 characters.");
-    if (data.users.some((user) => user.email === email)) throw appError(409, "An account already uses that email.");
-    data.users.push({ id: id(), name, email, passwordHash: await hashPassword(password), role: "student", approved: false, failures: 0, lockedUntil: 0 });
-    await writeData(data);
-    return json(res, 201, { message: "Account request sent. Your teacher must approve it before you can sign in." });
-  }
-
   if (method === "POST" && url.pathname === "/api/login") {
     const email = String(input.email || "").trim().toLowerCase();
     const password = String(input.password || "");
-    const role = input.role === "admin" ? "admin" : "student";
+    const role = ["admin", "teacher", "student"].includes(input.role) ? input.role : "student";
     const user = data.users.find((item) => item.email === email && item.role === role);
     if (user?.lockedUntil > Date.now()) {
       const minutes = Math.ceil((user.lockedUntil - Date.now()) / 60000);
@@ -281,7 +359,6 @@ async function handle(req, res) {
       }
       return json(res, 401, { error: "Email or password is incorrect." });
     }
-    if (!user.approved) return json(res, 403, { error: "Your account is awaiting teacher approval." });
     user.failures = 0;
     user.lockedUntil = 0;
     const token = crypto.randomBytes(32).toString("base64url");
@@ -297,12 +374,16 @@ async function handle(req, res) {
     return json(res, 200, { message: "Signed out." }, { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? "; Secure" : ""}` });
   }
 
+  if (method === "POST" && url.pathname === "/api/register") throw appError(404, "Accounts are created by the school administrator.");
+
   const user = await getUser(req, data);
+  if (url.pathname.startsWith("/api/admin/")) requireRole(user, "admin");
+  if (url.pathname.startsWith("/api/teacher/")) requireRole(user, "teacher");
   if (method === "POST" && url.pathname.startsWith("/api/student/")) {
     requireRole(user, "student");
     const submitMatch = url.pathname.match(/^\/api\/student\/exams\/([a-f0-9]+)\/submit$/);
     if (submitMatch) {
-      const exam = data.exams.find((item) => item.id === submitMatch[1] && item.status === "published");
+      const exam = data.exams.find((item) => item.id === submitMatch[1] && item.status === "published" && item.ownerId === user.teacherId);
       if (!exam) throw appError(404, "Published exam not found.");
       if (data.submissions.some((item) => item.examId === exam.id && item.userId === user.id)) throw appError(409, "You have already submitted this exam.");
       const answers = {};
@@ -320,54 +401,84 @@ async function handle(req, res) {
       return json(res, 201, { score, total, message: `Exam submitted. Your objective score is ${score} out of ${total}.` });
     }
   }
-  requireRole(user, "admin");
 
-  const studentAction = url.pathname.match(/^\/api\/admin\/students\/([a-f0-9]+)\/(approve|reset-password|remove)$/);
-  if (method === "POST" && studentAction) {
-    const student = data.users.find((item) => item.id === studentAction[1] && item.role === "student");
-    if (!student) throw appError(404, "Student account not found.");
-    const action = studentAction[2];
-    if (action === "approve") {
-      student.approved = true;
-      await writeData(data);
-      try { await sendEmail(student.email, "Your ExamMate account is approved", `Hello ${student.name},\n\nYour ExamMate account has been approved. You can now sign in at ${process.env.APP_URL || "your school ExamMate website"}.`); }
-      catch (error) { return json(res, 200, { emailSent: false, message: `${student.name} approved, but the email could not be sent: ${error.message}` }); }
-      return json(res, 200, { emailSent: true, message: `${student.name} approved and emailed.` });
-    }
-    if (action === "reset-password") {
-      const temporaryPassword = crypto.randomBytes(9).toString("base64url");
-      student.passwordHash = await hashPassword(temporaryPassword);
-      student.failures = 0;
-      student.lockedUntil = 0;
-      await writeData(data);
-      try { await sendEmail(student.email, "Your temporary ExamMate password", `Hello ${student.name},\n\nYour temporary ExamMate password is: ${temporaryPassword}\n\nUse this password to sign in to ExamMate.`); }
-      catch (error) { return json(res, 502, { error: `Password reset, but the email could not be sent: ${error.message}` }); }
-      return json(res, 200, { message: `A temporary password was emailed to ${student.email}.` });
-    }
-    if (input.confirm !== true) throw appError(400, "Confirm student removal first.");
-    data.users = data.users.filter((item) => item.id !== student.id);
-    data.submissions = data.submissions.filter((item) => item.userId !== student.id);
-    for (const [key, session] of Object.entries(data.sessions)) if (session.userId === student.id) delete data.sessions[key];
+  if (user?.role === "admin" && url.pathname.startsWith("/api/admin/")) {
+  if (method === "POST" && url.pathname === "/api/admin/teachers") {
+    const created = await createAccount(data, "teacher", input);
     await writeData(data);
-    return json(res, 200, { message: `${student.name} and their scores were removed.` });
+    return json(res, 201, { ...created, message: "Teacher account created. Share the email and temporary password through your school." });
+  }
+  if (method === "POST" && url.pathname === "/api/admin/students") {
+    const created = await createAccount(data, "student", input, input.teacherId || null);
+    await writeData(data);
+    return json(res, 201, { ...created, message: "Student account created. Share the email and temporary password through your school." });
+  }
+  const assignmentMatch = url.pathname.match(/^\/api\/admin\/students\/([a-f0-9]+)\/assignment$/);
+  if (method === "PATCH" && assignmentMatch) {
+    const student = data.users.find((item) => item.id === assignmentMatch[1] && item.role === "student");
+    if (!student) throw appError(404, "Student account not found.");
+    const teacherId = input.teacherId || null;
+    if (teacherId && !data.users.some((item) => item.id === teacherId && item.role === "teacher")) throw appError(400, "Choose an existing teacher or leave the student unassigned.");
+    student.teacherId = teacherId;
+    await writeData(data);
+    return json(res, 200, { student: studentWithTeacher(data, student), message: "Teacher assignment updated." });
+  }
+  const resetMatch = url.pathname.match(/^\/api\/admin\/users\/([a-f0-9]+)\/reset-password$/);
+  if (method === "POST" && resetMatch) {
+    const target = data.users.find((item) => item.id === resetMatch[1] && item.role !== "admin");
+    if (!target) throw appError(404, "Account not found.");
+    const password = temporaryPassword();
+    target.passwordHash = await hashPassword(password);
+    target.failures = 0;
+    target.lockedUntil = 0;
+    await writeData(data);
+    return json(res, 200, { temporaryPassword: password, message: `Temporary password generated for ${target.name}. Share it manually.` });
+  }
+  const removeMatch = url.pathname.match(/^\/api\/admin\/users\/([a-f0-9]+)$/);
+  if (method === "DELETE" && removeMatch) {
+    const target = data.users.find((item) => item.id === removeMatch[1] && item.role !== "admin");
+    if (!target) throw appError(404, "Account not found.");
+    if (target.role === "teacher" && teacherStudents(data, target.id).length) throw appError(409, "Reassign this teacher’s students before removing the account.");
+    if (input.confirm !== true) throw appError(400, "Confirm account removal first.");
+    data.users = data.users.filter((item) => item.id !== target.id);
+    if (target.role === "student") data.submissions = data.submissions.filter((item) => item.userId !== target.id);
+    if (target.role === "teacher") {
+      const examIds = new Set(data.exams.filter((exam) => exam.ownerId === target.id).map((exam) => exam.id));
+      data.exams = data.exams.filter((exam) => exam.ownerId !== target.id);
+      data.submissions = data.submissions.filter((submission) => !examIds.has(submission.examId));
+    }
+    for (const [key, session] of Object.entries(data.sessions)) if (session.userId === target.id) delete data.sessions[key];
+    await writeData(data);
+    return json(res, 200, { message: `${target.name} and related records were removed.` });
   }
 
-  if (method === "POST" && url.pathname === "/api/admin/ai-draft") {
+  throw appError(404, "Page not found.");
+  }
+
+  requireRole(user, "teacher");
+  if (method === "POST" && url.pathname === "/api/teacher/ai-draft") {
     const questions = await draftQuestions(requiredText(input.topic, "Topic", 300));
     return json(res, 200, { questions });
   }
-
-  if (method === "POST" && url.pathname === "/api/admin/exams") {
-    const exam = { id: id(), title: requiredText(input.title, "Exam title", 160), subject: requiredText(input.subject, "Subject", 100), topic: String(input.topic || "").trim().slice(0, 300), instructions: String(input.instructions || "").trim().slice(0, 1000), status: "draft", questions: [] };
+  if (method === "POST" && url.pathname === "/api/teacher/exams") {
+    const exam = {
+      id: id(),
+      ownerId: user.id,
+      title: requiredText(input.title, "Exam title", 160),
+      subject: requiredText(input.subject, "Subject", 100),
+      topic: requiredText(input.topic, "Topic", 300),
+      instructions: String(input.instructions || "").trim().slice(0, 1000),
+      status: "draft",
+      questions: [],
+    };
     data.exams.push(exam);
     await writeData(data);
     return json(res, 201, { exam });
   }
 
-  const questionAction = url.pathname.match(/^\/api\/admin\/exams\/([a-f0-9]+)\/questions\/([a-f0-9]+)$/);
+  const questionAction = url.pathname.match(/^\/api\/teacher\/exams\/([a-f0-9]+)\/questions\/([a-f0-9]+)$/);
   if (questionAction && (method === "PATCH" || method === "DELETE")) {
-    const exam = data.exams.find((item) => item.id === questionAction[1]);
-    if (!exam) throw appError(404, "Exam not found.");
+    const exam = teacherExam(data, user, questionAction[1]);
     if (exam.status !== "draft") throw appError(409, "Published exams are read-only.");
     const question = exam.questions.find((item) => item.id === questionAction[2]);
     if (!question) throw appError(404, "Question not found.");
@@ -377,13 +488,13 @@ async function handle(req, res) {
     return json(res, 200, method === "PATCH" ? { question } : { message: "Question deleted." });
   }
 
-  const examAction = url.pathname.match(/^\/api\/admin\/exams\/([a-f0-9]+)(?:\/(questions|publish))?$/);
+  const examAction = url.pathname.match(/^\/api\/teacher\/exams\/([a-f0-9]+)(?:\/(questions|publish))?$/);
   if (examAction) {
-    const exam = data.exams.find((item) => item.id === examAction[1]);
-    if (!exam) throw appError(404, "Exam not found.");
+    const exam = teacherExam(data, user, examAction[1]);
     if (method === "DELETE" && !examAction[2]) {
-      data.exams = data.exams.filter((item) => item.id !== exam.id);
-      data.submissions = data.submissions.filter((item) => item.examId !== exam.id);
+      const examId = exam.id;
+      data.exams = data.exams.filter((item) => item.id !== examId);
+      data.submissions = data.submissions.filter((item) => item.examId !== examId);
       await writeData(data);
       return json(res, 200, { message: "Exam and submissions deleted." });
     }
@@ -391,7 +502,7 @@ async function handle(req, res) {
       if (exam.status !== "draft") throw appError(409, "Published exams are read-only.");
       exam.title = requiredText(input.title, "Exam title", 160);
       exam.subject = requiredText(input.subject, "Subject", 100);
-      exam.topic = String(input.topic || "").trim().slice(0, 300);
+      exam.topic = requiredText(input.topic, "Topic", 300);
       exam.instructions = String(input.instructions || "").trim().slice(0, 1000);
       await writeData(data);
       return json(res, 200, { exam });
@@ -404,9 +515,10 @@ async function handle(req, res) {
     }
     if (exam.status !== "draft") throw appError(409, "Published exams are read-only.");
     if (method === "POST" && examAction[2] === "questions" && input.copyId) {
-      const question = data.exams.filter((item) => item.status === "published").flatMap((item) => item.questions).find((item) => item.id === input.copyId);
-      if (!question) throw appError(404, "Published question not found.");
-      const copy = { ...question, id: id(), options: question.options ? { ...question.options } : undefined };
+      const source = data.exams.find((item) => item.ownerId === user.id && item.status === "published" && item.questions.some((question) => question.id === input.copyId));
+      const original = source?.questions.find((question) => question.id === input.copyId);
+      if (!original) throw appError(404, "Published question not found.");
+      const copy = { ...original, id: id(), options: original.options ? { ...original.options } : undefined };
       exam.questions.push(copy);
       await writeData(data);
       return json(res, 201, { question: copy });
