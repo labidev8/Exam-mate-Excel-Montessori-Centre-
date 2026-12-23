@@ -39,7 +39,7 @@ The first run creates `data/exammate.json` with restricted file permissions. Kee
 
 ## Create accounts and classes
 
-Sign in using the administrator credentials configured above. Create teacher accounts, then create student accounts and select each student's teacher. Each account's email is the person's name in small letters at `excelmontessori.edu`. The administrator chooses a password (or leaves it blank to generate one); it is shown once and stays the same until the administrator changes it. The teacher dashboard never shows unassigned students or students assigned to another teacher.
+Sign in using the administrator credentials configured above. Create teacher accounts, then create student accounts and select each student's teacher. Each account's email is the person's name in small letters at `excelmontessori.edu`. The administrator chooses a password (or leaves it blank to generate one); it stays the same until the administrator changes it. Student passwords stay visible on the administrator panel; teacher passwords are shown once. The teacher dashboard never shows unassigned students or students assigned to another teacher.
 
 ## AI questions
 
@@ -56,7 +56,7 @@ The first start creates the administrator account and data file. If the data fil
 
 ## Security and testing
 
-- Passwords use scrypt hashes. Sign-in locks for 15 minutes after five incorrect passwords. Session cookies are HTTP-only and same-site, and write requests verify the request origin.
+- Passwords use scrypt hashes. Student passwords are also saved readably in the data file so the administrator can see them, so protect that file and its backups. Sign-in locks for 15 minutes after five incorrect passwords. Session cookies are HTTP-only and same-site, and write requests verify the request origin.
 - Server endpoints check the user's role on every request. Teachers are limited to their own exams and currently assigned students; students are limited to their own submissions and their assigned teacher's published exams. Correct answers are never included in student responses.
 - Student records contain only name, email, teacher assignment, password hash, and authentication state. Administrator and AI credentials belong in the host's secret settings, never in source control.
 
