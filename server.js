@@ -342,7 +342,7 @@ async function handle(req, res) {
     if (file !== "index.html" && !file.startsWith("static/")) throw appError(404, "File not found.");
     const resolved = path.resolve(ROOT, file);
     if (!resolved.startsWith(`${ROOT}${path.sep}`) || file.includes("..")) throw appError(404, "File not found.");
-    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
+    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg" };
     try {
       const content = await fs.readFile(resolved);
       res.writeHead(200, { "Content-Type": types[path.extname(resolved)] || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'", "Referrer-Policy": "same-origin" });
