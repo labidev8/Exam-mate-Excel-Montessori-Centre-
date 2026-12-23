@@ -108,18 +108,26 @@ test("administration, teacher assignments, and student exam access are isolated 
   global.fetch = async (url, options) => {
     if (!String(url).startsWith("https://api.openai.com/")) return realFetch(url, options);
     sent.push(JSON.parse(options.body).messages[1].content);
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ questions: [{ prompt: "What is a plant?", kind: "written", marks: 2 }] }) } }] });
+    const [system] = JSON.parse(options.body).messages;
+    const wanted = system.content.match(/exactly (\d+) (objective|written)/);
+    const questions = wanted
+      ? Array.from({ length: Number(wanted[1]) }, (_, index) => ({ prompt: `Question ${index}`, kind: wanted[2], marks: 1, options: { A: "a", B: "b", C: "c", D: "d" }, correct: "A" }))
+      : [{ prompt: "What is a plant?", kind: "written", marks: 2 }];
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ questions }) } }] });
   };
   const draft = (body) => request("/api/teacher/ai-draft", { method: "POST", cookie: teacherCookie, body });
   assert.equal((await draft({ text: "Plants make food." })).status, 200);
   const docx = await fs.readFile(path.join(__dirname, "sample.docx"));
   assert.equal((await draft({ file: { name: "notes.docx", data: docx.toString("base64") } })).status, 200);
   const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2 * 1024 * 1024, 32)]).toString("base64");
-  assert.equal((await draft({ file: { name: "notes.pdf", data: pdf } })).status, 200);
+  const full = await draft({ file: { name: "notes.pdf", data: pdf } });
+  assert.equal(full.status, 200);
+  assert.equal(full.payload.questions.filter((item) => item.kind === "objective").length, 30);
+  assert.equal(full.payload.questions.filter((item) => item.kind === "written").length, 20);
   assert.equal((await draft({ file: { name: "notes.exe", data: "aGVsbG8=" } })).status, 400);
   assert.match(sent[0][0].text, /Plants make food/);
-  assert.match(sent[1][0].text, /Roots & leaves/);
-  assert.equal(sent[2][1].type, "file");
+  assert.ok(sent.some((content) => /Roots & leaves/.test(content[0].text)));
+  assert.ok(sent.some((content) => content[1]?.type === "file"));
   global.fetch = realFetch;
   delete process.env.OPENAI_API_KEY;
   const teacherDashboard = await request("/api/teacher/dashboard", { cookie: teacherCookie });
@@ -179,6 +187,32 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal(submitted.status, 201);
   assert.deepEqual({ score: submitted.payload.score, total: submitted.payload.total }, { score: 3, total: 3 });
   assert.equal((await request(`/api/student/exams/${examId}/submit`, { method: "POST", cookie: studentCookie, body: { answers: {} } })).status, 409);
+  // No key here, so AI marking fails and the teacher marks by hand; pupils see nothing until approval.
+  const waiting = (await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0];
+  assert.equal(waiting.reviewed, undefined);
+  assert.equal(waiting.written, undefined);
+  process.env.OPENAI_API_KEY = "test-key";
+  global.fetch = async (url, options) => String(url).startsWith("https://api.openai.com/")
+    ? Response.json({ choices: [{ message: { content: JSON.stringify({ results: [{ id: writtenId, marks: 9, feedback: "Good." }], advice: "Practise input devices." }) } }] })
+    : realFetch(url, options);
+  const submissionId = (await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie })).payload.submissions[0].id;
+  assert.equal((await request(`/api/teacher/submissions/${submissionId}/mark`, { method: "POST", body: {}, cookie: teacherCookie })).status, 202);
+  let marked;
+  for (let attempt = 0; attempt < 50 && marked?.marking !== "ready"; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    marked = (await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie })).payload.submissions[0];
+  }
+  global.fetch = realFetch;
+  delete process.env.OPENAI_API_KEY;
+  assert.equal(marked.written[writtenId].marks, 2, "marks are capped at the maximum");
+  assert.equal(marked.advice, "Practise input devices.");
+  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0].written, undefined);
+  const review = (marks, cookie) => request(`/api/teacher/submissions/${submissionId}/review`, { method: "POST", cookie, body: { marks: { [writtenId]: marks } } });
+  assert.equal((await review(5, teacherCookie)).status, 400);
+  assert.equal((await review(1, teacherBCookie)).status, 404);
+  assert.equal((await review(1, teacherCookie)).status, 200);
+  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.submissions[0].written[0].marks, 1);
+
   const results = await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie });
   assert.equal(results.payload.submissions[0].answers[writtenId], "keyboard");
   assert.equal((await request(`/api/teacher/exams/${examId}`, { method: "PATCH", cookie: teacherCookie, body: { title: "Changed", subject: "Computing", topic: "Topic" } })).status, 409);

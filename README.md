@@ -41,7 +41,7 @@ Sign in using the administrator credentials configured above. Create teacher acc
 
 ## AI questions
 
-When a teacher creates an exam from a topic, typed or pasted text, or a Word (.docx) or PDF file (up to 8 MB), ExamMate automatically asks the configured AI provider to draft questions and suggested answers. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission; written answers are available for teacher review. AI output is a draft and must be checked before publishing.
+When a teacher creates an exam from a topic, typed or pasted text, or a Word (.docx) or PDF file (up to 8 MB), ExamMate automatically asks the configured AI provider to draft questions and suggested answers. An uploaded file gives 30 objective and 20 written questions. Drafting failures are shown to the teacher and do not discard the exam. Teachers can edit, add, remove, and manually review each generated question and correct answer. Objective answers are marked automatically after submission. The AI suggests marks and feedback for written answers and advises the teacher what to do next; pupils see written marks only after the teacher approves them. AI output is a draft and must be checked before publishing.
 
 ## Deploy to Railway
 
