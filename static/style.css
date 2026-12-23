@@ -217,3 +217,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet) !importa
   .assignment-form { width: 100%; }
   .assignment-form select { max-width: none; flex: 1; }
 }
+
+.cover { min-height: calc(100vh - 64px); min-height: calc(100svh - 64px); width: 100vw; margin: -28px calc(50% - 50vw) 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 0; background: #0b1127; }
+.cover .logo-banner { width: 100%; max-width: min(100%, 1600px); margin: 0; border-radius: 0; }
+@media (max-width: 700px) { .cover { min-height: calc(100svh - 56px); } }
+body { overflow-x: clip; }
