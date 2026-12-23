@@ -3,21 +3,34 @@
 {% block body_class %}admin-theme{% endblock %}
 {% block content %}
 <div class="dashboard-head">
-  <div><span class="eyebrow">TEACHER DASHBOARD</span><h1>Your classroom, at a glance.</h1><p>Manage learner accounts and create engaging exams.</p></div>
-  <a class="button primary" href="{{ url_for('create_exam') }}">＋ Create an exam</a>
+  <div><span class="eyebrow">TEACHER DASHBOARD</span><h1>Students</h1></div>
+  <a class="button primary" href="{{ url_for('create_exam') }}">＋ New exam</a>
 </div>
+<div class="admin-dashboard-grid">
+<div class="admin-column">
 {% if requests %}
-<section class="section-block">
-  <div class="section-title"><div><h2>Account requests</h2><p>Review and approve new students.</p></div><span class="count-pill">{{ requests|length }} waiting</span></div>
-  <div class="table-wrap"><table><thead><tr><th>Student</th><th>Email</th><th>Requested</th><th></th></tr></thead><tbody>
-  {% for student in requests %}<tr><td class="strong">{{ student.name }}</td><td>{{ student.email }}</td><td>{{ student.created_at[:10] }}</td><td><form method="post" action="{{ url_for('approve_student', student_id=student.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small teal-button">Approve</button></form></td></tr>{% endfor %}
-  </tbody></table></div>
+<section class="section-block demo-panel">
+  <div class="section-title"><div><h2>Account requests</h2></div><span class="count-pill">{{ requests|length }}</span></div>
+  {% for student in requests %}
+  <div class="student-row"><div><strong>{{ student.name }}</strong><span>{{ student.email }}</span></div><form method="post" action="{{ url_for('approve_student', student_id=student.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small teal-button">Approve</button></form></div>
+  {% endfor %}
 </section>
 {% endif %}
+<section class="section-block demo-panel">
+  <div class="section-title"><div><h2>Students</h2></div><span class="count-pill">{{ students|length }}</span></div>
+  {% if students %}{% for student in students %}
+  <div class="student-row"><div><strong>{{ student.name }}</strong><span>{{ student.email }}</span></div><div class="row-actions">
+    <form method="post" action="{{ url_for('reset_student_password', student_id=student.id) }}" data-confirm="Reset {{ student.name }}’s password?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button">Reset password</button></form>
+    <form method="post" action="{{ url_for('remove_student', student_id=student.id) }}" data-confirm="Remove {{ student.name }} and permanently delete their exam answers and scores?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button danger-text">Remove</button></form>
+  </div></div>
+  {% endfor %}{% else %}<p class="muted">Approved student accounts will appear here.</p>{% endif %}
+</section>
+</div>
+<div class="admin-column">
 <section class="section-block">
-  <div class="section-title"><div><h2>Exams</h2><p>Draft, preview, publish, and review results.</p></div></div>
+  <div class="section-title"><div><h2>Exams</h2></div></div>
   {% if exams %}<div class="exam-grid admin-exam-grid">{% for exam in exams %}
-    <article class="exam-card">
+    <article class="exam-card demo-panel">
       <div class="exam-card-top"><span class="subject-chip">{{ exam.subject }}</span><span class="status {{ exam.status }}">{{ exam.status }}</span></div>
       <h3>{{ exam.title }}</h3><p>{{ exam.question_count }} questions{% if exam.topic %} · {{ exam.topic }}{% endif %}</p>
       <div class="card-actions">
@@ -28,13 +41,14 @@
     </article>
   {% endfor %}</div>{% else %}<div class="empty-state"><span>✦</span><h3>No exams just yet</h3><p>Create your first exam when you’re ready.</p></div>{% endif %}
 </section>
-<section class="section-block">
-  <div class="section-title"><div><h2>Students</h2><p>Reset passwords or remove accounts.</p></div><span class="count-pill">{{ students|length }} approved</span></div>
-  {% if students %}<div class="table-wrap"><table><thead><tr><th>Student</th><th>Email</th><th>Account actions</th></tr></thead><tbody>
-  {% for student in students %}<tr><td class="strong">{{ student.name }}</td><td>{{ student.email }}</td><td><div class="row-actions">
-    <form method="post" action="{{ url_for('reset_student_password', student_id=student.id) }}" data-confirm="Reset {{ student.name }}’s password?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button">Reset password</button></form>
-    <form method="post" action="{{ url_for('remove_student', student_id=student.id) }}" data-confirm="Remove {{ student.name }} and permanently delete their exam answers and scores?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="text-button danger-text">Remove</button></form>
-  </div></td></tr>{% endfor %}
-  </tbody></table></div>{% else %}<p class="muted">Approved student accounts will appear here.</p>{% endif %}
+</div>
+<div class="admin-column">
+<section class="section-block demo-panel">
+  <div class="section-title"><div><h2>Scores</h2></div></div>
+  {% if scores %}{% for score in scores %}
+  <div class="score-row"><a href="{{ url_for('exam_scores', exam_id=score.exam_id) }}"><strong>{{ score.name }}</strong>, {{ score.exam_title }}</a><span>{{ score.objective_score }}/{{ score.total_objective_marks }}</span></div>
+  {% endfor %}{% else %}<p class="muted">No submitted scores yet.</p>{% endif %}
 </section>
+</div>
+</div>
 {% endblock %}
