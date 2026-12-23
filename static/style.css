@@ -230,3 +230,17 @@ body { overflow-x: clip; }
 .hero-copy > p, .hero-copy > .form-note, .auth-intro p, .page-heading p, .dashboard-head p, .section-title p, .feature-row small, .back-link, .footer { color: #b9bfd4; }
 .panel .section-title p { color: var(--muted); }
 .feature-row { border-top-color: #ffffff1f; }
+
+.theme-toggle { padding: 6px 10px; border: 1px solid currentColor; border-radius: 8px; white-space: nowrap; }
+
+/* White mode. The school image keeps its own dark background. */
+:root[data-theme="light"] { --bg: #fff; background: #fff; }
+[data-theme="light"] .topbar { background: #fff; color: #0b1127; }
+[data-theme="light"] nav a, [data-theme="light"] .nav-button { color: #0b1127; }
+[data-theme="light"] .page { color: var(--ink); }
+[data-theme="light"] .page h1 { color: var(--accent, var(--violet)); }
+[data-theme="light"] :is(.hero-copy > p, .hero-copy > .form-note, .auth-intro p, .page-heading p, .dashboard-head p, .section-title p, .feature-row small, .back-link, .footer) { color: var(--muted); }
+[data-theme="light"] .feature-row { border-top-color: var(--line); }
+[data-theme="light"] :is(.panel, .exam-card, .dashboard-panel, .admin-column .section-block) { border-color: #dcdce8; }
+[data-theme="light"] :is(.dashboard-panel, .admin-column .section-block) { border-left-color: var(--coral); }
+@media (max-width: 680px) { .topbar { height: auto; min-height: 56px; flex-wrap: wrap; row-gap: 6px; padding-block: 8px; } nav { flex-wrap: wrap; } }
