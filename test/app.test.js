@@ -8,17 +8,13 @@ const path = require("node:path");
 
 const temporaryDirectory = path.join(os.tmpdir(), `exammate-test-${process.pid}`);
 process.env.EXAMMATE_DATA_FILE = path.join(temporaryDirectory, "data.json");
-process.env.ADMIN_EMAIL = "teacher@example.test";
-process.env.ADMIN_PASSWORD = "teacher-pass-123";
+process.env.ADMIN_EMAIL = "admin@example.test";
+process.env.ADMIN_PASSWORD = "school-admin-pass";
+delete process.env.OPENAI_API_KEY;
 
 const { createServer } = require("../server");
 let server;
 let baseUrl;
-let adminCookie;
-let studentCookie;
-let examId;
-let objectiveId;
-let writtenId;
 
 async function request(route, { method = "GET", body, cookie, origin } = {}) {
   const response = await fetch(`${baseUrl}${route}`, {
@@ -34,7 +30,13 @@ async function request(route, { method = "GET", body, cookie, origin } = {}) {
   return { status: response.status, payload, cookie: response.headers.get("set-cookie") };
 }
 
-test("ExamMate account, exam, scoring, and access-control flow", async (t) => {
+async function login(email, password, role) {
+  const result = await request("/api/login", { method: "POST", body: { email, password, role } });
+  assert.equal(result.status, 200, result.payload.error);
+  return result.cookie.split(";")[0];
+}
+
+test("administration, teacher assignments, and student exam access are isolated by role", async (t) => {
   await fs.rm(temporaryDirectory, { recursive: true, force: true });
   await fs.mkdir(temporaryDirectory, { recursive: true });
   server = createServer();
@@ -45,92 +47,136 @@ test("ExamMate account, exam, scoring, and access-control flow", async (t) => {
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
   });
 
-  const initial = await request("/api/session");
-  assert.equal(initial.status, 200);
-  assert.equal(initial.payload.user, null);
+  assert.equal((await request("/api/session")).payload.user, null);
   assert.equal((await request("/api/admin/dashboard")).status, 401);
   assert.equal((await request("/server.js")).status, 404);
   assert.equal((await request("/README.md")).status, 404);
-  assert.equal((await request("/api/admin/ai-draft", { method: "POST", body: { topic: "Plants" } })).status, 401);
+  assert.equal((await request("/api/register", { method: "POST", body: { email: "pupil@example.test" } })).status, 404);
 
-  const teacherLogin = await request("/api/login", { method: "POST", body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD, role: "admin" } });
-  assert.equal(teacherLogin.status, 200);
-  assert.match(teacherLogin.cookie, /HttpOnly; SameSite=Strict/);
-  adminCookie = teacherLogin.cookie.split(";")[0];
-  assert.equal(teacherLogin.payload.user.role, "admin");
-  assert.equal((await request("/api/admin/ai-draft", { method: "POST", body: { topic: "Plants" }, cookie: adminCookie })).status, 503);
+  const adminCookie = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, "admin");
+  assert.equal((await request("/api/teacher/dashboard", { cookie: adminCookie })).status, 403);
+  assert.equal((await request("/api/student/dashboard", { cookie: adminCookie })).status, 403);
 
-  const registration = await request("/api/register", { method: "POST", body: { name: "Ama Mensah", email: "ama@example.test", password: "student-pass-123" } });
-  assert.equal(registration.status, 201);
-  assert.equal((await request("/api/login", { method: "POST", body: { email: "ama@example.test", password: "student-pass-123" } })).status, 403);
+  const teacherAResult = await request("/api/admin/teachers", {
+    method: "POST", cookie: adminCookie, body: { name: "Teacher A", email: "teacher-a@example.test" },
+  });
+  const teacherBResult = await request("/api/admin/teachers", {
+    method: "POST", cookie: adminCookie, body: { name: "Teacher B", email: "teacher-b@example.test" },
+  });
+  assert.equal(teacherAResult.status, 201);
+  assert.equal(teacherBResult.status, 201);
+  assert.ok(teacherAResult.payload.temporaryPassword.length >= 8);
+  const teacherA = teacherAResult.payload.user;
+  const teacherB = teacherBResult.payload.user;
+
+  const pupilAResult = await request("/api/admin/students", {
+    method: "POST", cookie: adminCookie,
+    body: { name: "Ama Mensah", email: "ama@example.test", teacherId: teacherA.id },
+  });
+  const pupilBResult = await request("/api/admin/students", {
+    method: "POST", cookie: adminCookie,
+    body: { name: "Kojo Boateng", email: "kojo@example.test", teacherId: teacherB.id },
+  });
+  assert.equal(pupilAResult.status, 201);
+  assert.equal(pupilBResult.status, 201);
+  const pupilA = pupilAResult.payload.user;
+  const pupilB = pupilBResult.payload.user;
+  assert.equal(pupilA.teacherName, "Teacher A");
 
   const dashboard = await request("/api/admin/dashboard", { cookie: adminCookie });
-  const student = dashboard.payload.students.find((item) => item.email === "ama@example.test");
-  assert.ok(student);
-  assert.equal((await request(`/api/admin/students/${student.id}/approve`, { method: "POST", body: {}, cookie: adminCookie, origin: "https://malicious.example" })).status, 403);
-  const approval = await request(`/api/admin/students/${student.id}/approve`, { method: "POST", body: {}, cookie: adminCookie });
-  assert.equal(approval.status, 200);
-  assert.equal(approval.payload.emailSent, false);
-  assert.match(approval.payload.message, /email could not be sent/);
+  assert.equal(dashboard.payload.teachers.length, 2);
+  assert.equal(dashboard.payload.students.length, 2);
+  assert.equal((await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Wrong teacher", email: "bad@example.test", teacherId: "not-a-teacher" } })).status, 400);
+  assert.equal((await request(`/api/admin/students/${pupilA.id}/assignment`, { method: "PATCH", cookie: adminCookie, body: { teacherId: teacherB.id }, origin: "https://malicious.example" })).status, 403);
 
-  const created = await request("/api/admin/exams", { method: "POST", body: { title: "Basic 3 Computing", subject: "Computing", topic: "Parts of a computer" }, cookie: adminCookie });
-  assert.equal(created.status, 201);
-  examId = created.payload.exam.id;
-  const objective = await request(`/api/admin/exams/${examId}/questions`, {
-    method: "POST",
-    cookie: adminCookie,
-    body: { prompt: "Which part is the brain of a computer?", kind: "objective", marks: 2, options: { A: "Monitor", B: "CPU", C: "Keyboard", D: "Mouse" }, correct: "B" },
+  const teacherCookie = await login(teacherA.email, teacherAResult.payload.temporaryPassword, "teacher");
+  assert.equal((await request("/api/admin/dashboard", { cookie: teacherCookie })).status, 403);
+  assert.equal((await request("/api/student/dashboard", { cookie: teacherCookie })).status, 403);
+  assert.equal((await request("/api/admin/teachers", { method: "POST", cookie: teacherCookie, body: {} })).status, 403);
+  assert.equal((await request("/api/teacher/ai-draft", { method: "POST", cookie: teacherCookie, body: { topic: "Plants" } })).status, 503);
+  const teacherDashboard = await request("/api/teacher/dashboard", { cookie: teacherCookie });
+  assert.deepEqual(teacherDashboard.payload.students.map((student) => student.id), [pupilA.id]);
+  assert.deepEqual(teacherDashboard.payload.exams, []);
+
+  const createdExam = await request("/api/teacher/exams", {
+    method: "POST", cookie: teacherCookie,
+    body: { title: "Basic 3 Computing", subject: "Computing", topic: "Parts of a computer" },
   });
-  assert.equal(objective.status, 201);
-  objectiveId = objective.payload.question.id;
-  const edited = await request(`/api/admin/exams/${examId}/questions/${objectiveId}`, {
-    method: "PATCH",
-    cookie: adminCookie,
+  assert.equal(createdExam.status, 201);
+  const examId = createdExam.payload.exam.id;
+  const objective = await request(`/api/teacher/exams/${examId}/questions`, {
+    method: "POST", cookie: teacherCookie,
     body: { prompt: "Which part processes computer instructions?", kind: "objective", marks: 3, options: { A: "Monitor", B: "CPU", C: "Keyboard", D: "Mouse" }, correct: "B" },
   });
-  assert.equal(edited.status, 200);
-  assert.equal(edited.payload.question.marks, 3);
-  const written = await request(`/api/admin/exams/${examId}/questions`, { method: "POST", cookie: adminCookie, body: { prompt: "Name one input device.", kind: "written", marks: 2 } });
+  assert.equal(objective.status, 201);
+  const objectiveId = objective.payload.question.id;
+  const written = await request(`/api/teacher/exams/${examId}/questions`, {
+    method: "POST", cookie: teacherCookie,
+    body: { prompt: "Name one input device.", kind: "written", marks: 2 },
+  });
   assert.equal(written.status, 201);
-  writtenId = written.payload.question.id;
-  assert.equal((await request(`/api/admin/exams/${examId}/questions/${writtenId}`, { method: "DELETE", cookie: adminCookie })).status, 200);
-  const writtenAgain = await request(`/api/admin/exams/${examId}/questions`, { method: "POST", cookie: adminCookie, body: { prompt: "Name one input device.", kind: "written", marks: 2 } });
-  writtenId = writtenAgain.payload.question.id;
-  assert.equal((await request(`/api/admin/exams/${examId}/publish`, { method: "POST", body: {}, cookie: adminCookie })).status, 200);
-  const bank = await request("/api/admin/question-bank", { cookie: adminCookie });
+  const writtenId = written.payload.question.id;
+  assert.equal((await request(`/api/teacher/exams/${examId}/publish`, { method: "POST", body: {}, cookie: teacherCookie })).status, 200);
+  const bank = await request("/api/teacher/question-bank", { cookie: teacherCookie });
   assert.equal(bank.payload.questions[0].correct, "B");
-  assert.equal((await request(`/api/admin/exams/${examId}`, { method: "PATCH", body: { title: "Changed", subject: "Computing" }, cookie: adminCookie })).status, 409);
-  const secondExam = await request("/api/admin/exams", { method: "POST", body: { title: "Draft to delete", subject: "Science" }, cookie: adminCookie });
-  const copiedQuestion = await request(`/api/admin/exams/${secondExam.payload.exam.id}/questions`, { method: "POST", body: { copyId: objectiveId }, cookie: adminCookie });
+
+  const teacherBCookie = await login(teacherB.email, teacherBResult.payload.temporaryPassword, "teacher");
+  assert.deepEqual((await request("/api/teacher/dashboard", { cookie: teacherBCookie })).payload.students.map((student) => student.id), [pupilB.id]);
+  assert.equal((await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherBCookie })).status, 403);
+  const secondDraft = await request("/api/teacher/exams", {
+    method: "POST", cookie: teacherCookie,
+    body: { title: "Reuse question", subject: "Computing", topic: "Computer parts" },
+  });
+  const copiedQuestion = await request(`/api/teacher/exams/${secondDraft.payload.exam.id}/questions`, {
+    method: "POST", cookie: teacherCookie, body: { copyId: objectiveId },
+  });
   assert.equal(copiedQuestion.status, 201);
   assert.equal(copiedQuestion.payload.question.correct, "B");
-  assert.equal((await request(`/api/admin/exams/${secondExam.payload.exam.id}`, { method: "DELETE", cookie: adminCookie })).status, 200);
 
-  const studentLogin = await request("/api/login", { method: "POST", body: { email: "ama@example.test", password: "student-pass-123", role: "student" } });
-  assert.equal(studentLogin.status, 200);
-  studentCookie = studentLogin.cookie.split(";")[0];
+  const studentCookie = await login(pupilA.email, pupilAResult.payload.temporaryPassword, "student");
   const studentDashboard = await request("/api/student/dashboard", { cookie: studentCookie });
-  assert.equal(studentDashboard.status, 200);
-  const publicQuestion = studentDashboard.payload.exams[0].questions.find((item) => item.id === objectiveId);
-  assert.ok(publicQuestion);
-  assert.equal("correct" in publicQuestion, false);
+  assert.deepEqual(studentDashboard.payload.exams.map((exam) => exam.id), [examId]);
+  assert.equal("correct" in studentDashboard.payload.exams[0].questions[0], false);
   assert.equal((await request("/api/admin/dashboard", { cookie: studentCookie })).status, 403);
+  assert.equal((await request("/api/teacher/dashboard", { cookie: studentCookie })).status, 403);
+  const otherStudentCookie = await login(pupilB.email, pupilBResult.payload.temporaryPassword, "student");
+  assert.equal((await request(`/api/student/exams/${examId}/submit`, {
+    method: "POST", cookie: otherStudentCookie, body: { answers: { [objectiveId]: "B" } },
+  })).status, 404);
 
-  const submitted = await request(`/api/student/exams/${examId}/submit`, { method: "POST", cookie: studentCookie, body: { answers: { [objectiveId]: "B", [writtenId]: "Keyboard" } } });
+  const submitted = await request(`/api/student/exams/${examId}/submit`, {
+    method: "POST", cookie: studentCookie,
+    body: { answers: { [objectiveId]: "B", [writtenId]: "keyboard" } },
+  });
   assert.equal(submitted.status, 201);
   assert.deepEqual({ score: submitted.payload.score, total: submitted.payload.total }, { score: 3, total: 3 });
   assert.equal((await request(`/api/student/exams/${examId}/submit`, { method: "POST", cookie: studentCookie, body: { answers: {} } })).status, 409);
-  const scores = await request(`/api/admin/exams/${examId}/scores`, { cookie: adminCookie });
-  assert.equal(scores.status, 200);
-  assert.equal(scores.payload.submissions[0].answers[writtenId], "Keyboard");
-  assert.equal((await request(`/api/admin/students/${student.id}/reset-password`, { method: "POST", body: {}, cookie: adminCookie })).status, 502);
+  const results = await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie });
+  assert.equal(results.payload.submissions[0].answers[writtenId], "keyboard");
+  assert.equal((await request(`/api/teacher/exams/${examId}`, { method: "PATCH", cookie: teacherCookie, body: { title: "Changed", subject: "Computing", topic: "Topic" } })).status, 409);
+
+  const reset = await request(`/api/admin/users/${pupilA.id}/reset-password`, { method: "POST", cookie: adminCookie, body: {} });
+  assert.equal(reset.status, 200);
+  assert.ok(reset.payload.temporaryPassword);
+  assert.equal((await request("/api/login", { method: "POST", body: { email: pupilA.email, password: reset.payload.temporaryPassword, role: "student" } })).status, 200);
+
+  assert.equal((await request(`/api/admin/users/${teacherA.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 409);
+  assert.equal((await request(`/api/admin/students/${pupilA.id}/assignment`, { method: "PATCH", cookie: adminCookie, body: { teacherId: teacherB.id } })).status, 200);
+  assert.deepEqual((await request("/api/teacher/dashboard", { cookie: teacherCookie })).payload.students, []);
+  assert.deepEqual((await request("/api/teacher/dashboard", { cookie: teacherBCookie })).payload.students.map((student) => student.id).sort(), [pupilA.id, pupilB.id].sort());
+  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).payload.exams.length, 0);
+
+  assert.equal((await request(`/api/admin/users/${pupilA.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 200);
+  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).status, 401);
+  const afterStudentRemoval = JSON.parse(await fs.readFile(process.env.EXAMMATE_DATA_FILE, "utf8"));
+  assert.equal(afterStudentRemoval.submissions.some((submission) => submission.userId === pupilA.id), false);
+  assert.equal((await request(`/api/teacher/exams/${examId}/scores`, { cookie: teacherCookie })).payload.submissions.length, 0);
+  assert.equal((await request(`/api/admin/users/${pupilB.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 200);
+  assert.equal((await request(`/api/admin/users/${teacherA.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 200);
+  assert.equal((await request(`/api/admin/users/${teacherB.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 200);
+
   const stored = JSON.parse(await fs.readFile(process.env.EXAMMATE_DATA_FILE, "utf8"));
   assert.ok(stored.users.every((item) => !("password" in item) && item.passwordHash.includes(":")));
-  const removed = await request(`/api/admin/students/${student.id}/remove`, { method: "POST", body: { confirm: true }, cookie: adminCookie });
-  assert.equal(removed.status, 200);
-  assert.equal((await request("/api/student/dashboard", { cookie: studentCookie })).status, 401);
-  assert.equal((await request(`/api/admin/exams/${examId}/scores`, { cookie: adminCookie })).payload.submissions.length, 0);
-
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const invalid = await request("/api/login", { method: "POST", body: { email: process.env.ADMIN_EMAIL, password: "wrong-password", role: "admin" } });
     assert.equal(invalid.status, attempt === 4 ? 429 : 401);
