@@ -377,7 +377,15 @@ def admin_dashboard():
             """SELECT e.*, COUNT(q.id) AS question_count FROM exams e LEFT JOIN questions q
                ON q.exam_id=e.id GROUP BY e.id ORDER BY e.created_at DESC"""
         ).fetchall()
-    return render_template("admin_dashboard.html", requests=requests_list, students=students, exams=exams)
+        scores = con.execute(
+            """SELECT u.name, u.email, e.id AS exam_id, e.title AS exam_title,
+               s.objective_score, s.total_objective_marks
+               FROM submissions s
+               JOIN users u ON u.id=s.student_id
+               JOIN exams e ON e.id=s.exam_id
+               ORDER BY s.submitted_at DESC LIMIT 10"""
+        ).fetchall()
+    return render_template("admin_dashboard.html", requests=requests_list, students=students, exams=exams, scores=scores)
 
 
 @app.post("/admin/students/<int:student_id>/approve")
