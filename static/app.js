@@ -233,7 +233,7 @@
   }
 
   function teacher() {
-    const cards = teacherData.exams.length ? `<div class="exam-grid admin-exam-grid">${teacherData.exams.map((exam) => `<article class="exam-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="status ${exam.status}">${exam.status}</span></div><h3>${escapeHtml(exam.title)}</h3><p>${exam.questions.length} questions · ${escapeHtml(exam.topic)}</p><div class="card-actions">${exam.status === "draft" ? `<button class="button small primary" data-action="edit-exam" data-id="${exam.id}">Edit draft</button>` : `<button class="button small primary" data-action="scores" data-id="${exam.id}">View scores</button>`}<button class="button small quiet" data-action="preview" data-id="${exam.id}">Preview</button><button class="text-button" data-action="word" data-id="${exam.id}">Export Word</button><button class="text-button danger-text" data-action="delete-exam" data-id="${exam.id}">Delete</button></div></article>`).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>No exams yet</h3><p>Create an exam from a topic to automatically draft questions.</p></div>`;
+    const cards = teacherData.exams.length ? `<div class="exam-grid admin-exam-grid">${teacherData.exams.map((exam) => `<article class="exam-card"><div class="exam-card-top"><span class="subject-chip">${escapeHtml(exam.subject)}</span><span class="status ${exam.status}">${exam.status === "published" ? "✓ Published" : "Draft"}</span></div><h3>${escapeHtml(exam.title)}</h3><p>${exam.questions.length} questions · ${escapeHtml(exam.topic)}</p><div class="card-actions">${exam.status === "draft" ? `<button class="button small primary" data-action="edit-exam" data-id="${exam.id}">Edit draft</button>` : `<button class="button small primary" data-action="scores" data-id="${exam.id}">View scores</button>`}<button class="button small quiet" data-action="preview" data-id="${exam.id}">Preview</button><button class="text-button" data-action="word" data-id="${exam.id}">Export Word</button><button class="text-button danger-text" data-action="delete-exam" data-id="${exam.id}">Delete</button></div></article>`).join("")}</div>` : `<div class="empty-state"><span>✦</span><h3>No exams yet</h3><p>Create an exam from a topic to automatically draft questions.</p></div>`;
     const students = teacherData.students.length ? teacherData.students.map((student) => `<div class="student-row"><div><strong>${escapeHtml(student.name)}</strong><span>${escapeHtml(student.email)}</span></div></div>`).join("") : `<p class="muted">The administrator has not assigned students to you yet.</p>`;
     const scores = teacherData.submissions.length ? teacherData.submissions.map((submission) => {
       const exam = teacherData.exams.find((item) => item.id === submission.examId);
@@ -489,9 +489,10 @@
         await refresh();
       } else if (action === "publish" && window.confirm("Publish this exam? Only your assigned students will be able to take it.")) {
         const result = await api(`/api/teacher/exams/${targetId}/publish`, { method: "POST", body: {} });
-        message = result.message;
+        message = `✓ Published. “${exam?.title}” is now open to your students.`;
         await refresh();
         screen = "teacher";
+        window.scrollTo(0, 0);
       } else if (action === "delete-exam" && window.confirm(`Delete "${exam?.title}" and all submissions?`)) {
         const result = await api(`/api/teacher/exams/${targetId}`, { method: "DELETE" });
         message = result.message;
