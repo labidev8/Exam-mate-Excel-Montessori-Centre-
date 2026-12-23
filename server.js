@@ -293,7 +293,7 @@ function adminDashboard(data) {
       ...publicUser(teacher),
       studentCount: teacherStudents(data, teacher.id).length,
     })),
-    students: data.users.filter((user) => user.role === "student").map((student) => studentWithTeacher(data, student)),
+    students: data.users.filter((user) => user.role === "student").map((student) => ({ ...studentWithTeacher(data, student), password: student.visiblePassword || "" })),
   };
 }
 
@@ -336,6 +336,8 @@ function createAccount(data, role, input, teacherId = null) {
   };
   return hashPassword(password).then((passwordHash) => {
     user.passwordHash = passwordHash;
+    // The school asked for pupil passwords to stay readable by the administrator.
+    if (role === "student") user.visiblePassword = password;
     data.users.push(user);
     return { user: role === "student" ? studentWithTeacher(data, user) : publicUser(user), temporaryPassword: password };
   });
@@ -508,6 +510,7 @@ async function handle(req, res) {
     if (!target) throw appError(404, "Account not found.");
     const password = chosenPassword(input.password);
     target.passwordHash = await hashPassword(password);
+    if (target.role === "student") target.visiblePassword = password;
     target.failures = 0;
     target.lockedUntil = 0;
     await writeData(data);

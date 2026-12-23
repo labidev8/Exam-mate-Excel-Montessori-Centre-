@@ -93,6 +93,9 @@ test("administration, teacher assignments, and student exam access are isolated 
   const named = await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Ebenezer Bremang", password: "chosen-pass-1" } });
   assert.equal(named.payload.user.email, "ebenezerbremang@excelmontessori.edu");
   await login(named.payload.user.email, "chosen-pass-1", "student");
+  const panel = await request("/api/admin/dashboard", { cookie: adminCookie });
+  assert.equal(panel.payload.students.find((item) => item.id === named.payload.user.id).password, "chosen-pass-1");
+  assert.ok(panel.payload.teachers.every((item) => !("password" in item) && !("visiblePassword" in item)));
   const namesake = await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Ebenezer Bremang" } });
   assert.equal(namesake.payload.user.email, "ebenezerbremang2@excelmontessori.edu");
   assert.equal((await request("/api/admin/students", { method: "POST", cookie: adminCookie, body: { name: "Short Pass", password: "abc" } })).status, 400);
@@ -230,6 +233,10 @@ test("administration, teacher assignments, and student exam access are isolated 
   const reset = await request(`/api/admin/users/${pupilA.id}/reset-password`, { method: "POST", cookie: adminCookie, body: {} });
   assert.equal(reset.status, 200);
   assert.ok(reset.payload.temporaryPassword);
+  const afterReset = await request("/api/admin/dashboard", { cookie: adminCookie });
+  assert.equal(afterReset.payload.students.find((item) => item.id === pupilA.id).password, reset.payload.temporaryPassword);
+  const seenByTeacher = await request("/api/teacher/dashboard", { cookie: teacherCookie });
+  assert.equal(JSON.stringify(seenByTeacher.payload).includes(reset.payload.temporaryPassword), false);
   assert.equal((await request("/api/login", { method: "POST", body: { email: pupilA.email, password: reset.payload.temporaryPassword, role: "student" } })).status, 200);
 
   assert.equal((await request(`/api/admin/users/${teacherA.id}`, { method: "DELETE", cookie: adminCookie, body: { confirm: true } })).status, 409);
