@@ -8,7 +8,7 @@
   --ink: #25273a;
   --muted: #777a8d;
   --line: #e9e9f1;
-  --bg: #f4f1ff;
+  --bg: #0b1127;
   --white: #fff;
   --shadow: 0 12px 36px rgba(37, 39, 58, .07);
   font-family: "DM Sans", Arial, sans-serif;
@@ -222,3 +222,11 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet) !importa
 .cover .logo-banner { width: 100%; max-width: min(100%, 1600px); margin: 0; border-radius: 0; }
 @media (max-width: 700px) { .cover { min-height: calc(100svh - 56px); } }
 body { overflow-x: clip; }
+
+/* The page is the school image's dark blue: light text on it, dark text on white cards. */
+.page { color: #fff; }
+.page h1 { color: #fff; }
+.panel, .dashboard-panel, .admin-column .section-block, .exam-card, .empty-state, .question-admin, .publish-bar, .submission-card, .paper-card { color: var(--ink); }
+.hero-copy > p, .hero-copy > .form-note, .auth-intro p, .page-heading p, .dashboard-head p, .section-title p, .feature-row small, .back-link, .footer { color: #b9bfd4; }
+.panel .section-title p { color: var(--muted); }
+.feature-row { border-top-color: #ffffff1f; }
