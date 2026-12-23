@@ -331,3 +331,29 @@ button:disabled { opacity: .6; cursor: progress; }
 .part .verdict { color: #8a5f00; }
 .wrong .verdict { color: #b02f2f; }
 .student-card .button { align-self: start; }
+
+.unread { display: inline-block; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #c93d3d; color: #fff; font-size: .72rem; font-weight: 800; line-height: 19px; text-align: center; }
+.chat { display: grid; grid-template-columns: 260px 1fr; height: min(620px, 70vh); min-height: 380px; padding: 0; overflow: hidden; }
+.panel.chat { max-width: none; }
+.chat-contacts { overflow-y: auto; border-right: 1px solid var(--line); }
+.chat-contact { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.chat-contact.active { background: #f4f2ff; }
+.chat-contact small { grid-column: 1 / -1; overflow: hidden; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+.chat-thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.chat-back { display: none; }
+.chat-empty { margin: auto; }
+.chat-log { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 16px; overflow-y: auto; }
+.bubble { align-self: flex-start; max-width: 80%; padding: 9px 12px; border-radius: 12px 12px 12px 3px; background: #f0f0f6; }
+.bubble.mine { align-self: flex-end; border-radius: 12px 12px 3px 12px; background: #e7e2ff; }
+.bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble small { display: block; margin-top: 3px; color: var(--muted); font-size: .7rem; text-align: right; }
+.chat-form { display: flex; align-items: flex-end; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.chat-form textarea { flex: 1; min-width: 0; margin: 0; resize: none; }
+@media (max-width: 680px) {
+  .chat { grid-template-columns: 1fr; }
+  .chat-contacts { border-right: 0; }
+  .chat-thread, .chat.open .chat-contacts { display: none; }
+  .chat.open .chat-thread { display: flex; }
+  .chat-back { display: inline; }
+}

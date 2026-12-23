@@ -14,6 +14,7 @@
   let studentData = null;
   let scoreData = null;
   let bank = [];
+  let chat = { contacts: [], activeId: "", thread: null };
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -168,7 +169,7 @@
     const theme = user?.role === "admin" ? "admin-theme" : "student-theme";
     const dashboard = user?.role === "admin" ? "Administration" : user?.role === "teacher" ? "Teacher dashboard" : "My exams";
     const navigation = user
-      ? `<a href="#" data-action="dashboard">${dashboard}</a><button class="nav-button" data-action="logout">Sign out</button>`
+      ? `<a href="#" data-action="dashboard">${dashboard}</a>${screen === "take" ? "" : `<a href="#" data-action="messages">Messages <span class="unread" data-unread ${unreadTotal() ? "" : "hidden"}>${unreadTotal()}</span></a>`}<button class="nav-button" data-action="logout">Sign out</button>`
       : screen === "home"
         ? `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a><a href="#" data-screen="admin-login">Admin sign in</a>`
         : `<a href="#" data-screen="student-login">Student sign in</a><a href="#" data-screen="teacher-login">Teacher sign in</a>`;
@@ -226,6 +227,85 @@
 
   app.addEventListener("input", (event) => saveDraft(event.target.closest("form")));
   app.addEventListener("change", (event) => saveDraft(event.target.closest("form")));
+
+  const unreadTotal = () => chat.contacts.reduce((sum, contact) => sum + contact.unread, 0);
+  const resetChat = () => { chat = { contacts: [], activeId: "", thread: null }; };
+  const roleName = { admin: "Administrator", teacher: "Teacher", student: "Student" };
+  const when = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  const contactItems = () => chat.contacts.map((contact) => `<button type="button" class="chat-contact${contact.id === chat.activeId ? " active" : ""}" data-action="open-chat" data-id="${contact.id}"><strong>${escapeHtml(contact.name)}</strong>${contact.unread ? `<span class="unread">${contact.unread}</span>` : ""}<small>${contact.last ? `${contact.last.mine ? "You: " : ""}${escapeHtml(contact.last.text)}` : roleName[contact.role]}</small></button>`).join("");
+  const bubbles = () => chat.thread.messages.map((item) => `<div class="bubble${item.mine ? " mine" : ""}"><p>${escapeHtml(item.text)}</p><small>${when(item.sentAt)}${item.mine && item.read ? " · Read" : ""}</small></div>`).join("") || `<p class="muted">No messages yet. Say hello.</p>`;
+
+  function renderMessages() {
+    const thread = chat.thread;
+    const empty = user.role === "student" ? "You can message your teacher once the administrator assigns one to you." : user.role === "admin" ? "Create a teacher account to start messaging." : "There is nobody to message yet.";
+    const conversation = thread
+      ? `<header class="chat-head"><button type="button" class="text-button chat-back" data-action="messages">← All chats</button><strong>${escapeHtml(thread.contact.name)}</strong><span class="muted">${roleName[thread.contact.role]}</span></header><div class="chat-log" aria-live="polite">${bubbles()}</div><form class="chat-form" data-form="message" data-id="${thread.contact.id}"><textarea name="text" rows="2" maxlength="1000" required aria-label="Message" placeholder="Write a message…"></textarea><button class="button primary" type="submit">Send</button></form>`
+      : `<p class="muted chat-empty">Choose a name to start chatting.</p>`;
+    shell(`<div class="page-heading"><span class="eyebrow">MESSAGES</span><h1>Messages</h1></div>${chat.contacts.length ? `<section class="panel chat${thread ? " open" : ""}"><div class="chat-contacts">${contactItems()}</div><div class="chat-thread">${conversation}</div></section>` : `<div class="empty-state"><h3>No one to message yet</h3><p>${empty}</p></div>`}`);
+    scrollChat();
+  }
+
+  function scrollChat() {
+    const log = app.querySelector(".chat-log");
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  // Redraws only the badge, the names and the messages, so a half-written message stays put.
+  function paintChat() {
+    const badge = app.querySelector("nav [data-unread]");
+    if (badge) { badge.textContent = unreadTotal(); badge.hidden = !unreadTotal(); }
+    if (screen !== "messages") return;
+    const list = app.querySelector(".chat-contacts");
+    if (list) list.innerHTML = contactItems();
+    const log = app.querySelector(".chat-log");
+    if (!log || !chat.thread) return;
+    const html = bubbles();
+    if (log.dataset.html === html) return;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    log.innerHTML = html;
+    log.dataset.html = html;
+    if (atEnd) scrollChat();
+  }
+
+  async function loadChat() {
+    const owner = user?.id;
+    const activeId = chat.activeId;
+    let { contacts } = await api("/api/messages");
+    let thread = null;
+    if (screen === "messages" && activeId && contacts.some((contact) => contact.id === activeId)) {
+      thread = await api(`/api/messages/${activeId}`);
+      if (!document.hidden && contacts.some((contact) => contact.id === activeId && contact.unread)) {
+        await api(`/api/messages/${activeId}/read`, { method: "POST", body: {} });
+        contacts = contacts.map((contact) => contact.id === activeId ? { ...contact, unread: 0 } : contact);
+      }
+    }
+    // The answer is stale if someone else signed in or another chat was opened meanwhile.
+    if (user?.id !== owner || chat.activeId !== activeId) return;
+    chat = { contacts, activeId: thread ? activeId : "", thread };
+  }
+
+  let checking = false;
+  async function checkMessages() {
+    if (checking || !user || document.hidden || screen === "take") return;
+    checking = true;
+    try {
+      const open = chat.thread?.contact.id;
+      await loadChat();
+      // The person was moved or removed while their chat was open.
+      if (screen === "messages" && open && !chat.activeId) await render();
+      else paintChat();
+    } catch {}
+    checking = false;
+  }
+  setInterval(checkMessages, 4000);
+
+  app.addEventListener("keydown", (event) => {
+    // On a computer Enter sends; on a phone it starts a new line.
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || !event.target.closest(".chat-form") || !window.matchMedia("(pointer: fine)").matches) return;
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  });
 
   function home() {
     shell(`<div class="slogan-track">${slogan}</div><section class="cover">${banner}<div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div></section><section class="hero"><div class="hero-copy"><span class="eyebrow">A brighter way to prepare</span><h1>Ready to show<br>what you know?</h1><p>Practice, learn, and take your exams with confidence. Made for basic schools in Ghana.</p><div class="actions"><a class="button primary" href="#" data-screen="student-login">Student sign in</a><a class="button quiet" href="#" data-screen="teacher-login">Teacher sign in</a></div><p class="form-note">Your school administrator provides your account details.</p></div><div class="hero-art" aria-hidden="true"><div class="spark">✦</div><div class="paper-card"><div class="paper-heading">TODAY'S GOAL</div><div class="paper-check">✓</div><strong>Do your best!</strong><span>One question at a time</span><div class="paper-lines"></div></div></div></section><section class="feature-row"><div><span class="feature-icon coral">✦</span><strong>Practice at your pace</strong><small>Clear questions, no surprises.</small></div><div><span class="feature-icon yellow">✓</span><strong>See how you did</strong><small>Get your score and see what to fix.</small></div><div><span class="feature-icon teal">♡</span><strong>Made for learners</strong><small>Simple, friendly, and phone-ready.</small></div></section>`);
@@ -505,6 +585,7 @@
 
   async function render() {
     try {
+      if (user && screen === "messages") { renderMessages(); return; }
       if (user?.role === "admin") {
         if (!adminData) await refresh();
         if (screen === "admin-teacher") adminTeacherPage();
@@ -550,7 +631,7 @@
     if (!document.hidden || user?.role !== "student" || screen !== "take") return;
     // keepalive lets the sign out finish while the page is in the background.
     api("/api/logout", { method: "POST", body: {}, keepalive: true }).catch(() => {});
-    user = null; studentData = null; screen = "student-login";
+    user = null; studentData = null; screen = "student-login"; resetChat();
     errorMessage = "You were signed out because you left the exam page. Sign in again to continue.";
     render();
   });
@@ -589,6 +670,11 @@
     busy.add(key);
     try {
       if (action === "dashboard") { screen = user.role; await refresh(); }
+      else if (action === "messages" || action === "open-chat") {
+        screen = "messages";
+        chat = { ...chat, activeId: action === "open-chat" ? targetId : "", thread: null };
+        await loadChat();
+      }
       else if (action === "student-dashboard") screen = "student";
       else if (action === "view-teacher" || action === "view-student") {
         await refresh();
@@ -597,7 +683,7 @@
       }
       else if (action === "logout") {
         await api("/api/logout", { method: "POST", body: {} });
-        user = null; adminData = null; teacherData = null; studentData = null; screen = "home";
+        user = null; adminData = null; teacherData = null; studentData = null; screen = "home"; resetChat();
       } else if (action === "new-exam") screen = "new-exam";
       else if (action === "edit-exam") {
         activeExamId = targetId;
@@ -677,7 +763,23 @@
           user = result.user;
           screen = user.role;
           adminData = null; teacherData = null; studentData = null;
+          resetChat();
+          await loadChat().catch(() => {});
           break;
+        }
+        case "message": {
+          const field = form.elements.text;
+          const sent = field.value;
+          const target = form.dataset.id;
+          const result = await api(`/api/messages/${target}`, { method: "POST", body: { text: sent } });
+          // Anything typed while this was on its way stays in the box.
+          if (field.value === sent) { field.value = ""; clearDraft(savedDraft); }
+          if (chat.thread?.contact.id === target && !chat.thread.messages.some((item) => item.id === result.message.id)) {
+            chat.thread.messages.push(result.message);
+            paintChat();
+            scrollChat();
+          }
+          return;
         }
         case "create-account": {
           const role = form.dataset.role;
@@ -797,6 +899,7 @@
       if (user) {
         screen = user.role;
         await refresh();
+        await loadChat().catch(() => {});
       }
       await render();
     } catch (error) {

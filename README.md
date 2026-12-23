@@ -5,6 +5,7 @@ ExamMate is a server-backed exam app for Ghanaian basic schools. It has three se
 - **Administrator:** creates teacher and student accounts, assigns students to teachers, and shares passwords manually.
 - **Teacher:** sees only their assigned students and their own exams, submissions, and scores. Teachers create exams from topics and review AI-drafted questions and answer keys before publishing.
 - **Student:** sees only published exams set by their assigned teacher, submits each exam once, and sees their full result once it is marked.
+- **Messages:** teachers and their assigned students can message each other, and so can the administrator and teachers. Students cannot message the administrator.
 
 There is no public registration and the app does not send emails. Account emails are made from names, and the administrator shares the generated sign-in details using the school's approved channel.
 
