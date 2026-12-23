@@ -257,3 +257,5 @@ body { overflow-x: clip; }
 .review-fields input, .review-comment input { display: block; width: 100%; padding: 8px; }
 .review-comment { display: block; margin-bottom: 12px; }
 [hidden] { display: none !important; }
+.ai-generator { margin-bottom: 22px; }
+.ai-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
