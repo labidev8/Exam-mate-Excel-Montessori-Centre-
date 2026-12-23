@@ -78,6 +78,7 @@ async function readData() {
       }],
       exams: [],
       submissions: [],
+      messages: [],
       sessions: {},
     };
     await writeData(initial);
@@ -290,6 +291,34 @@ function studentResult(exam, submission) {
   return { ...result, score: objective.score + written.score, total: objective.total + written.total, objective, written, comment: submission.comment || "", questions };
 }
 
+// Who may write to whom: a teacher with their own students and the administrator, a pupil only with their teacher.
+function contactsOf(data, user) {
+  if (user.role === "admin") return data.users.filter((other) => other.role === "teacher");
+  if (user.role === "teacher") return data.users.filter((other) => other.role === "admin" || (other.role === "student" && other.teacherId === user.id));
+  return data.users.filter((other) => other.role === "teacher" && other.id === user.teacherId);
+}
+
+function contactFor(data, user, contactId) {
+  const contact = contactsOf(data, user).find((other) => other.id === contactId);
+  if (!contact) throw appError(403, "You cannot message this person.");
+  return contact;
+}
+
+const between = (first, second) => (message) => (message.from === first && message.to === second) || (message.from === second && message.to === first);
+
+// Names only: a pupil has no need for anyone's email address here.
+const contactCard = (contact) => ({ id: contact.id, name: contact.name, role: contact.role });
+
+function contactList(data, user) {
+  return contactsOf(data, user).map((contact) => {
+    const thread = (data.messages || []).filter(between(user.id, contact.id));
+    const last = thread[thread.length - 1];
+    return { ...contactCard(contact), unread: thread.filter((message) => message.to === user.id && !message.readAt).length, last: last ? { text: last.text.slice(0, 80), sentAt: last.sentAt, mine: last.from === user.id } : null };
+  }).sort((a, b) => (b.last?.sentAt || "").localeCompare(a.last?.sentAt || "") || a.name.localeCompare(b.name));
+}
+
+const messageView = (user) => (message) => ({ id: message.id, text: message.text, sentAt: message.sentAt, mine: message.from === user.id, read: Boolean(message.readAt) });
+
 function secureRequest(req) {
   const origin = req.headers.origin;
   if (!origin) return;
@@ -388,6 +417,13 @@ async function handle(req, res) {
         submissions,
       });
     }
+    const threadMatch = url.pathname.match(/^\/api\/messages(?:\/([a-f0-9]+))?$/);
+    if (threadMatch) {
+      if (!user) throw appError(401, "Please sign in to continue.");
+      if (!threadMatch[1]) return json(res, 200, { contacts: contactList(data, user) });
+      const contact = contactFor(data, user, threadMatch[1]);
+      return json(res, 200, { contact: contactCard(contact), messages: (data.messages || []).filter(between(user.id, contact.id)).map(messageView(user)) });
+    }
     if (url.pathname === "/api/teacher/question-bank") {
       requireRole(user, "teacher");
       return json(res, 200, {
@@ -485,6 +521,22 @@ async function handle(req, res) {
   if (method === "POST" && url.pathname === "/api/register") throw appError(404, "Accounts are created by the school administrator.");
 
   const user = await getUser(req, data);
+  const messageMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9]+)(\/read)?$/);
+  if (method === "POST" && messageMatch) {
+    if (!user) throw appError(401, "Please sign in to continue.");
+    const contact = contactFor(data, user, messageMatch[1]);
+    data.messages ||= [];
+    if (messageMatch[2]) {
+      const unread = data.messages.filter((message) => message.from === contact.id && message.to === user.id && !message.readAt);
+      for (const message of unread) message.readAt = new Date().toISOString();
+      if (unread.length) await writeData(data);
+      return json(res, 200, { read: unread.length });
+    }
+    const message = { id: id(), from: user.id, to: contact.id, text: requiredText(input.text, "Message", 1000), sentAt: new Date().toISOString() };
+    data.messages.push(message);
+    await writeData(data);
+    return json(res, 201, { message: messageView(user)(message) });
+  }
   if (url.pathname.startsWith("/api/admin/")) requireRole(user, "admin");
   if (url.pathname.startsWith("/api/teacher/")) requireRole(user, "teacher");
   if (method === "POST" && url.pathname.startsWith("/api/student/")) {
@@ -554,6 +606,7 @@ async function handle(req, res) {
     if (target.role === "teacher" && teacherStudents(data, target.id).length) throw appError(409, "Reassign this teacher’s students before removing the account.");
     if (input.confirm !== true) throw appError(400, "Confirm account removal first.");
     data.users = data.users.filter((item) => item.id !== target.id);
+    data.messages = (data.messages || []).filter((message) => message.from !== target.id && message.to !== target.id);
     if (target.role === "student") data.submissions = data.submissions.filter((item) => item.userId !== target.id);
     if (target.role === "teacher") {
       const examIds = new Set(data.exams.filter((exam) => exam.ownerId === target.id).map((exam) => exam.id));

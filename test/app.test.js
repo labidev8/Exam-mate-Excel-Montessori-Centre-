@@ -250,6 +250,30 @@ test("administration, teacher assignments, and student exam access are isolated 
   assert.equal(results.payload.submissions[0].answers[writtenId], "keyboard");
   assert.equal((await request(`/api/teacher/exams/${examId}`, { method: "PATCH", cookie: teacherCookie, body: { title: "Changed", subject: "Computing", topic: "Topic" } })).status, 409);
 
+  // Messages: teacher with own students and the administrator; pupils only with their teacher.
+  const adminId = (await request("/api/session", { cookie: adminCookie })).payload.user.id;
+  const send = (to, cookie, text = "Hello") => request(`/api/messages/${to}`, { method: "POST", cookie, body: { text } });
+  const names = async (cookie) => (await request("/api/messages", { cookie })).payload.contacts.map((contact) => contact.name).sort();
+  assert.deepEqual(await names(studentCookie), ["Teacher A"]);
+  assert.deepEqual(await names(teacherCookie), ["Ama Mensah", "School Administrator"]);
+  assert.deepEqual(await names(adminCookie), ["Teacher A", "Teacher B"]);
+  assert.equal((await send(teacherA.id, studentCookie, "I need help")).status, 201);
+  assert.equal((await send(pupilA.id, teacherCookie)).status, 201);
+  assert.equal((await send(teacherA.id, adminCookie)).status, 201);
+  assert.equal((await send(adminId, teacherCookie)).status, 201);
+  for (const [to, cookie] of [[adminId, studentCookie], [teacherB.id, studentCookie], [pupilB.id, studentCookie], [pupilA.id, adminCookie], [pupilB.id, teacherCookie], [teacherB.id, teacherCookie]]) {
+    assert.equal((await send(to, cookie)).status, 403);
+    assert.equal((await request(`/api/messages/${to}`, { cookie })).status, 403);
+  }
+  assert.equal((await send(teacherA.id, studentCookie, "  ")).status, 400);
+  assert.equal((await request("/api/messages")).status, 401);
+  const unread = async () => (await request("/api/messages", { cookie: teacherCookie })).payload.contacts.find((contact) => contact.id === pupilA.id).unread;
+  assert.equal(await unread(), 1);
+  await request(`/api/messages/${pupilA.id}/read`, { method: "POST", cookie: teacherCookie, body: {} });
+  assert.equal(await unread(), 0);
+  const thread = (await request(`/api/messages/${teacherA.id}`, { cookie: studentCookie })).payload.messages;
+  assert.deepEqual(thread.map((message) => [message.text, message.mine, message.read]), [["I need help", true, true], ["Hello", false, false]]);
+
   const reset = await request(`/api/admin/users/${pupilA.id}/reset-password`, { method: "POST", cookie: adminCookie, body: {} });
   assert.equal(reset.status, 200);
   assert.ok(reset.payload.temporaryPassword);
