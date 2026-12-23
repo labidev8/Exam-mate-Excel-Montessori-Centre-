@@ -218,7 +218,7 @@
       .map(([kind, title]) => [title, exam.questions.filter((question) => question.kind === kind)])
       .filter(([, list]) => list.length)
       .map(([title, list], index) => `<h2 class="exam-section">Section ${"AB"[index]}: ${title}</h2>${list.map((question) => card(question, number++)).join("")}`).join("");
-    shell(`<a class="back-link" href="#" data-action="${preview ? "dashboard" : "student-dashboard"}">← ${preview ? "Teacher dashboard" : "My exams"}</a><div class="page-heading"><span class="eyebrow">${escapeHtml(exam.subject)}${preview ? " · PREVIEW" : ""}</span><h1>${escapeHtml(exam.title)}</h1>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}</div>${preview ? `${questions}<p class="notice">This is a preview. Answers are not saved.</p>` : `<form class="exam-form" data-form="take-exam">${questions}<button class="button primary submit-exam" type="submit">Submit exam</button></form>`}`);
+    shell(`<a class="back-link" href="#" data-action="${preview ? "dashboard" : "student-dashboard"}">← ${preview ? "Teacher dashboard" : "My exams"}</a><div class="page-heading"><span class="eyebrow">${escapeHtml(exam.subject)}${preview ? " · PREVIEW" : ""}</span><h1>${escapeHtml(exam.title)}</h1>${exam.instructions ? `<p>${escapeHtml(exam.instructions)}</p>` : ""}</div>${preview ? "" : `<p class="notice">Stay on this page until you submit. If you switch to another tab or app, you will be signed out and your answers will be lost.</p>`}${preview ? `${questions}<p class="notice">This is a preview. Answers are not saved.</p>` : `<form class="exam-form" data-form="take-exam">${questions}<button class="button primary submit-exam" type="submit">Submit exam</button></form>`}`);
   }
 
   function reviewCard(submission, exam) {
@@ -343,6 +343,16 @@
       home();
     }
   }
+
+  // A student who switches tabs or apps during an exam is signed out.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden || user?.role !== "student" || screen !== "take") return;
+    // keepalive lets the sign out finish while the page is in the background.
+    api("/api/logout", { method: "POST", body: {}, keepalive: true }).catch(() => {});
+    user = null; studentData = null; screen = "student-login";
+    errorMessage = "You were signed out because you left the exam page. Sign in again to continue.";
+    render();
+  });
 
   app.addEventListener("change", (event) => {
     if (event.target.name !== "kind") return;
